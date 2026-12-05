@@ -1,0 +1,12 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: sast-rule-selection:latest
+    working_dir: /work
+    volumes:
+      - .:/work
+    # Fixed resources so scan-time measurements are comparable across runs.
+    cpus: 4
+    mem_limit: 8g
