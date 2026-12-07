@@ -7,10 +7,14 @@ import sys
 from importlib import metadata
 
 
-def _cmd(args):
+def _cmd(args, contains=None):
+    """First output line of a command (or the first line containing `contains`)."""
     try:
         out = subprocess.run(args, capture_output=True, text=True, timeout=120)
-        return (out.stdout + out.stderr).strip().splitlines()[0]
+        lines = (out.stdout + out.stderr).strip().splitlines()
+        if contains:
+            lines = [ln for ln in lines if contains in ln] or lines
+        return lines[0].strip()
     except Exception as exc:  # tool missing
         return f"unavailable ({exc.__class__.__name__})"
 
@@ -58,7 +62,7 @@ def main():
             "maven": _cmd(["mvn", "-v"]),
             "semgrep": _cmd(["semgrep", "--version"]),
             "spotbugs": _cmd(["spotbugs", "-textui", "-version"]),
-            "pmd": _cmd(["pmd", "--version"]),
+            "pmd": _cmd(["pmd", "--version"], contains="PMD"),
         },
         "pinned_versions": dict(kv.split("=", 1) for kv in os.environ.get("TOOL_VERSIONS", "").split()),
         "docker_image": os.environ.get("IMAGE_DIGEST", "set IMAGE_DIGEST to record"),

@@ -1,0 +1,2 @@
+versions: maven=3.9.11 spotbugs=4.10.5 findsecbugs=1.14.0 pmd=7.30.0 semgrep=1.188.0 benchmark=cf1a3e951c25e07dee587d5d6f5474f22f81928c benchmarkutils=95344dde3531e073adc36030dc530b5e1fa034f6 semgrep_rules=a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2
+nproc_visible: 8
