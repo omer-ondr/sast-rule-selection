@@ -122,6 +122,7 @@ s.t.  y_i ≤ Σ_{r∈R(i)} x_r                 ∀ i∈P              # coverag
       z_j ≥ x_r                            ∀ j∈N, r∈R(j)       # any enabled rule firing on a negative = FP
       x_r ≤ w_{g(r)}                       ∀ r                 # rule needs its engine
       w_g ≤ u_{t(g)}                       ∀ g                 # engine needs its tool
+      x_r ≤ x_q                            ∀ q ∈ req(r)        # measured prerequisite (SpotBugs)
       Σ_t a_t u_t + Σ_g b_g w_g + Σ_r c_r x_r ≤ B              # scan-time budget (fitted cost model §3.1)
       x, w, u binary
 ```
@@ -185,9 +186,11 @@ Baselines (no optimization):
 - **E6 Per-CWE breakdown** of the selected rules (which tools win which categories).
 - **E7 Cost-model validation:** (a) prediction error (MAPE, max error) of M0/M1/M2 on the held-out
   random-subset runs of §3.1; (b) actually run the configurations selected in E1 (and B1–B4) in the
-  container (k = 3) and compare real time with the predicted cost; (c) check that the findings of a
-  configuration equal the union of its units' solo findings (detection additivity). This turns the
-  cost-model assumption into a measured result.
+  container (k = 3) and compare real time with the predicted cost; (c) detection model: for every
+  measured configuration, the score predicted from fires() (full-run attribution + prerequisites)
+  vs the score of the findings that run really produced, and the naive "union of solo runs" model
+  for comparison (it fails for SpotBugs, see data/README.md). This turns both modelling assumptions
+  into measured results.
 
 All random seeds fixed. Hardware/software recorded in `results/env.json`.
 
@@ -249,5 +252,6 @@ Right: the selected subset plus the Pareto plot thumbnail and the headline numbe
 | 7 | Paper I, II, VII, abstract; verify references | full draft ≤ 10 pages |
 | 8 | Graphical abstract, page check, fresh-clone `make all` in Docker | submission ready |
 
-Status: phase 1 done (all four tools run, raw outputs committed). Phase 2 in progress: parsers and
-official matching done, cost measurement running (≈ 3 h), cost-model fit and instance builder next.
+Status (2026-12-07): phases 1–3 done. Matching verified against the official scorecard (0 differing
+cases). Cost measurements for all three tools; instance built (46 rules, 6 groups, 3 tools).
+E1–E4, E6, E7a/c done; E5 and E7b running. Next: figures, paper, graphical abstract.

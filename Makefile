@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 PY    := python
 
-.PHONY: all tools costs data test experiments e7-runs figures paper env lock clean-results
+.PHONY: all tools costs data test check experiments e7-runs figures paper env lock clean-results
 
 all: data test experiments figures paper
 
