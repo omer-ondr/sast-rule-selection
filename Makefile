@@ -3,13 +3,17 @@
 SHELL := /bin/bash
 PY    := python
 
-.PHONY: all tools data test experiments figures paper env lock clean-results
+.PHONY: all tools costs data test experiments e7-runs figures paper env lock clean-results
 
 all: data test experiments figures paper
 
 ## Run every SAST tool on the Benchmark (slow; outputs cached in data/raw/)
 tools:
 	bash scripts/run_tools/run_all.sh
+
+## Measure scan-time costs of rule configurations (slow, about 3 h; outputs in data/raw/costs/)
+costs:
+	bash scripts/run_tools/measure_all.sh
 
 ## Build data/processed/instance.json from data/raw/
 data:
@@ -19,8 +23,19 @@ data:
 test:
 	$(PY) -m pytest -q tests
 
+## E1-E7. E7(b) runs the tools again (about 1 h): its output results/e7b_real_runs.csv is a timing
+## measurement like data/raw/costs/, so it is kept and only re-measured by `make e7-runs`.
 experiments: env
-	@echo "TODO: experiments (phase 4-5)"
+	$(PY) -m src.experiments.e1_main
+	$(PY) -m src.experiments.e2_pareto
+	$(PY) -m src.experiments.e3_budget
+	$(PY) -m src.experiments.e4_generalization
+	$(PY) -m src.experiments.e5_scalability
+	$(PY) -m src.experiments.e6_per_category
+	$(PY) -m src.experiments.e7_cost_validation --skip-runs
+
+e7-runs:
+	$(PY) -m src.experiments.e7_cost_validation
 
 figures:
 	@echo "TODO: figures (phase 5)"

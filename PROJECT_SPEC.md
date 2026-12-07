@@ -52,60 +52,80 @@ quality under a scan-time budget?
 - **OWASP Benchmark for Java v1.2**: about 2,740 test cases across 11 CWE categories. Each test case has
   a ground-truth label in `expectedresults-1.2.csv`. Verify version and counts at setup time and record
   them in `data/README.md`. Build it with Maven inside the container (SpotBugs needs bytecode).
-- **Tools** (run once on the Benchmark; save raw output, SARIF where possible):
-  - Semgrep (Java security rulesets; `--time` for per-rule timing)
-  - SpotBugs + FindSecBugs
-  - PMD (security-relevant rules)
-  - Optional, only if time allows: CodeQL (`java-security-extended`). Check license terms first.
+- **Tools** (each run once with its full rule set on the Benchmark; raw output in `data/raw/`):
+  - Semgrep 1.188.0, all Java rules of `semgrep-rules`
+  - SpotBugs 4.10.5 + FindSecBugs 1.14.0, all detectors, `-effort:max -low`
+  - CodeQL 2.27.6, `java-security-extended` suite (same suite as the Benchmark's own `runCodeQL.sh`).
+    License: CodeQL CLI terms allow academic research on open-source code; the Benchmark is open source.
+  - PMD 7.30.0, all Java categories. **Result:** the official PMDReader maps no PMD rule to any Benchmark
+    CWE, so PMD scores 0 and has no candidate unit. It stays in the paper as a baseline (B2) and as an
+    example of a tool the optimizer correctly never runs.
 - **Decision units ("rules")**: the unit must be something whose cost can actually be saved.
-  - Semgrep: one rule.
-  - PMD: one rule.
+  - Semgrep: one rule. CodeQL: one query.
   - SpotBugs/FindSecBugs: one **detector** (a detector may emit several bug patterns; disabling a single
-    pattern saves no time). Its findings are the union of its patterns' findings.
-    Each pattern keeps its own CWE for matching.
-- **Default rulesets** (needed for baselines B2/B3), fixed and documented in `data/README.md`:
-  - Semgrep: a named registry config (e.g. `p/java`), pinned by downloading the rules into the repo
-  - SpotBugs: default detectors **without** FindSecBugs; SpotBugs+FindSecBugs reported separately
-  - PMD: the `category/java/security.xml` category (plus any security-relevant rules we add, listed)
-- **Matching** (same as the official Benchmark scorecard): a finding counts on test case *i* if it is
-  reported in test case *i*'s file **and** its rule's CWE matches test case *i*'s CWE category.
-  Mapping table `data/cwe_map.csv` (rule → CWE). Rules with no CWE mapping are dropped; log how many.
-- **Pruning:** rules that fire on no test case are removed. Report counts before and after pruning.
+    pattern saves no time). What a detector really reports is taken from its **solo run** (§3.1), not
+    guessed from plugin metadata (several patterns are declared by more than one detector; e.g. all
+    `XSS_SERVLET` findings come from `XssServletDetector`, none from `XssJspDetector`).
+- **Default rulesets** (baselines B2/B3), documented in `data/README.md`:
+  - Semgrep: `p/security-audit` (the config used by the Benchmark's `runSemgrep.sh`); store only the
+    rule ids of the pack, mapped onto the pinned local rules
+  - SpotBugs: default detectors without FindSecBugs; SpotBugs+FindSecBugs reported separately
+  - CodeQL: the `java-security-extended` suite
+  - PMD: `category/java/security.xml`
+- **Matching** = the official scorecard, replicated from BenchmarkUtils source (`src/data/cwe.py`,
+  file and class cited there): a finding counts on test case *i* if it is in *i*'s file and its CWE
+  (after the reader's translation, e.g. Semgrep 326→327, 338→330; SpotBugs SECURITY category only,
+  23/36→22; CodeQL first CWE tag, 94→78, 335→330, and 327 accepted for 328) equals *i*'s CWE.
+- **Candidates / pruning:** a unit is a candidate if in the full run it has ≥ 1 matching finding
+  (TP or FP). Phase 2 counts: Semgrep 15 of 126 rule files, SpotBugs 18 detectors (from 78 firing
+  patterns), CodeQL 14 of 18 firing queries, PMD 0.
 - **Sanity check:** compute each tool's Benchmark score with our pipeline and compare with the score
   produced by OWASP's official scorecard generator (BenchmarkUtils) on the same raw output. Differences
   must be explained in `data/README.md`.
 
-### 3.1 Cost measurement
-Cost = scan time in seconds. Each measurement is repeated **k = 5** times; use the median and keep the
-spread (reported in the paper).
-- Fixed cost `F_t`: tool run with a trivial/no-op rule set (startup, parsing, class loading).
-- Per-rule cost `c_r`:
-  - Semgrep: from `--time` output (per-rule match times).
-  - PMD: per-rule timing report of the pinned version if available; otherwise run each rule alone and
-    subtract `F_t`.
-  - SpotBugs: run each detector alone (`-visitors`) and subtract `F_t`.
-- Negative or near-zero differences are clipped to a small floor; log how many.
-- The additive model `F_t + Σ c_r` is an **assumption**; it is tested in E7.
+### 3.1 Cost measurement and cost model
+Cost = wall-clock scan time in seconds, single-threaded, inside the container.
+**Finding (phase 2): times are strongly non-additive.** Rules share analysis engines. Example (CodeQL):
+empty run 9 s, `sql-injection` alone 44 s, `insecure-cookie` alone 45 s, all 124 queries 106 s. An
+additive model built from solo runs would overestimate a full configuration several times.
+
+Measurement design (`src/data/measure_costs.py`), per tool, one random seeded order after a discarded
+warm-up run: empty runs (k=5), solo run of every candidate (k=3), **40 random subsets** of the
+candidates (30 train / 10 test), full candidate set (k=3); CodeQL database creation (k=5). Every run's
+findings are stored (this also tests that findings of a configuration = union of its units' findings).
+
+Cost model, fitted on the train runs by non-negative least squares:
+```
+T_t(S) = a_t + Σ_g b_g · [S ∩ g ≠ ∅] + Σ_{r∈S} c_r          (S ≠ ∅)
+```
+a_t = tool start-up (+ CodeQL database), g = **engine groups** inside a tool (data-flow/taint engine vs.
+syntactic rules), b_g = one-off cost of starting engine g, c_r = rule's own cost. Groups come from the
+tools themselves: Semgrep `mode: taint`; CodeQL `@kind path-problem`; SpotBugs detectors whose solo
+profile shows the FindSecBugs `TaintDataflowEngine`. Compared models (E7, on the held-out test runs):
+M0 additive from solo runs, M1 regression without groups, M2 regression with groups.
+The best model by test error defines the instance costs.
 
 Output of the data stage: `data/processed/instance.json` with
-`rules[r] = {tool, cwe, cost_sec}`, `tools[t] = {fixed_cost_sec}`, `cases[i] = {cwe, label}`,
-`fires[r] = [case ids]`, plus metadata (versions, counts, dropped/pruned numbers).
+`rules[r] = {tool, group, cost_sec}`, `groups[g] = {tool, cost_sec}`, `tools[t] = {fixed_cost_sec}`,
+`cases[i] = {category, real}`, `fires[r] = [case ids]`, plus metadata (versions, counts, model errors).
 
 ## 4. Formulation (MILP)
 Sets: rules R, tools T, CWE categories C; positive cases P = ∪ P_c, negative cases N = ∪ N_c.
 R(i) = rules that fire on case i. t(r) = tool owning rule r.
 
-Variables: `x_r ∈ {0,1}` (rule on), `u_t ∈ {0,1}` (tool run), `y_i ∈ [0,1]` (i ∈ P detected),
-`z_j ∈ [0,1]` (j ∈ N flagged).
+Variables: `x_r ∈ {0,1}` (rule on), `w_g ∈ {0,1}` (engine group g started), `u_t ∈ {0,1}` (tool run),
+`y_i ∈ [0,1]` (i ∈ P detected), `z_j ∈ [0,1]` (j ∈ N flagged). g(r) = engine group of rule r.
 
 ```
 max   (1/|C|) Σ_{c∈C} [ (1/|P_c|) Σ_{i∈P_c} y_i  −  λ (1/|N_c|) Σ_{j∈N_c} z_j ]
 s.t.  y_i ≤ Σ_{r∈R(i)} x_r                 ∀ i∈P              # coverage
       z_j ≥ x_r                            ∀ j∈N, r∈R(j)       # any enabled rule firing on a negative = FP
-      x_r ≤ u_{t(r)}                       ∀ r                 # rule needs its tool (disaggregated form)
-      Σ_t F_t u_t + Σ_r c_r x_r ≤ B                            # scan-time budget
-      x, u binary
+      x_r ≤ w_{g(r)}                       ∀ r                 # rule needs its engine
+      w_g ≤ u_{t(g)}                       ∀ g                 # engine needs its tool
+      Σ_t a_t u_t + Σ_g b_g w_g + Σ_r c_r x_r ≤ B              # scan-time budget (fitted cost model §3.1)
+      x, w, u binary
 ```
+A **two-level fixed-charge** (hierarchical) budgeted coverage problem: tool → engine → rule.
 - With λ = 1 the objective is **exactly the official OWASP Benchmark score** (mean over categories of
   TPR_c − FPR_c). A pooled (micro) variant with weights 1/|P|, 1/|N| is reported as a secondary result.
 - y and z may be continuous: for fixed binary x, the optimum sets y_i = min(1, Σ x_r) and
@@ -120,7 +140,12 @@ Structure to discuss in the paper:
   (1−1/e)/2 guarantee, partial enumeration gives (1−1/e) (Khuller, Moss & Naor 1999).
 - λ > 0: TP coverage minus FP coverage is a **difference of submodular functions**, non-monotone; the
   greedy guarantee is lost. This motivates the exact MILP.
-- Fixed charges break the guarantee even for λ = 0 (the first rule of a tool carries all of F_t).
+- Fixed charges break the guarantee even for λ = 0 (the first rule of a tool carries all of a_t, the
+  first rule of an engine all of b_g). The cost function S ↦ T(S) is itself submodular (shared engines),
+  so the budget constraint is a *submodular knapsack*; the hierarchy keeps it linear in (x, w, u).
+- Phase-2 observation for the motivation: all tools together score 0.363, worse than CodeQL alone
+  (0.620), Semgrep alone (0.440) or SpotBugs+FindSecBugs alone (0.437); single queries such as CodeQL
+  `java/concatenated-sql-query` (0 TP, 120 FP) only add false positives.
 - **Decomposition:** a rule only affects cases of its own CWE, so the problem separates by category
   except for the budget and the shared tool fixed costs. Discuss this; it explains why the real instance
   may be easy for the MILP, and why the synthetic scaling study (E5) is needed.
@@ -158,9 +183,11 @@ Baselines (no optimization):
   TP/FP ratio per rule, costs, number of tools and categories), |R| ∈ {100, 500, 1k, 5k, 10k}, 5 instances
   each. MILP time and gap (300 s limit) vs greedy time and gap to LP bound.
 - **E6 Per-CWE breakdown** of the selected rules (which tools win which categories).
-- **E7 Timing-model validation:** actually run the selected configurations from E1 (and B1) in the
-  container, measure wall time (k = 5), compare with the predicted `Σ F_t u_t + Σ c_r x_r`. Report
-  relative error. This turns the additive-cost assumption into a measured result.
+- **E7 Cost-model validation:** (a) prediction error (MAPE, max error) of M0/M1/M2 on the held-out
+  random-subset runs of §3.1; (b) actually run the configurations selected in E1 (and B1–B4) in the
+  container (k = 3) and compare real time with the predicted cost; (c) check that the findings of a
+  configuration equal the union of its units' solo findings (detection additivity). This turns the
+  cost-model assumption into a measured result.
 
 All random seeds fixed. Hardware/software recorded in `results/env.json`.
 
@@ -222,5 +249,5 @@ Right: the selected subset plus the Pareto plot thumbnail and the headline numbe
 | 7 | Paper I, II, VII, abstract; verify references | full draft ≤ 10 pages |
 | 8 | Graphical abstract, page check, fresh-clone `make all` in Docker | submission ready |
 
-**Fallback if tool setup slips:** drop PMD/CodeQL and continue with Semgrep + FindSecBugs only.
-The method and experiments do not change.
+Status: phase 1 done (all four tools run, raw outputs committed). Phase 2 in progress: parsers and
+official matching done, cost measurement running (≈ 3 h), cost-model fit and instance builder next.
