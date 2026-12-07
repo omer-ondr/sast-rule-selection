@@ -95,6 +95,19 @@ RUN --mount=type=cache,target=/m2cache \
     && mkdir -p /root/.m2 && cp -r /m2cache /root/.m2/repository \
     && sed -i 's#/m2cache#/root/.m2/repository#g' /opt/BenchmarkJava/classpath.txt
 
+# --- CodeQL (Java bundle: CLI + Java query packs, so it runs offline) ---------
+# Declared here, not at the top, so that adding it does not invalidate the layers above.
+# License: CodeQL CLI terms allow use for academic research and on open-source code.
+ARG CODEQL_VERSION=2.27.6
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    retry 6 sh -c 'apt-get update && apt-get install -y --no-install-recommends zstd'
+RUN --mount=type=cache,target=/dl \
+    fetch https://github.com/github/codeql-action/releases/download/codeql-bundle-v${CODEQL_VERSION}/codeql-bundle-java-linux64.tar.zst /tmp/codeql.tar.zst \
+    && tar --zstd -xf /tmp/codeql.tar.zst -C /opt && rm /tmp/codeql.tar.zst \
+    && /opt/codeql/codeql version
+ENV PATH=/opt/codeql:$PATH
+
 # LaTeX is added in phase 6 (paper) as a separate stage, to keep this image light.
 
 # --- Python deps (last: changes most often) ----------------------------------
@@ -103,7 +116,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     retry 4 pip install -r /tmp/requirements.txt
 
 # Versions visible at run time (for results/env.json)
-ENV TOOL_VERSIONS="maven=${MAVEN_VERSION} spotbugs=${SPOTBUGS_VERSION} findsecbugs=${FINDSECBUGS_VERSION} pmd=${PMD_VERSION} semgrep=${SEMGREP_VERSION} benchmark=${BENCHMARK_COMMIT} benchmarkutils=${BENCHMARKUTILS_COMMIT} semgrep_rules=${SEMGREP_RULES_COMMIT}"
+ENV TOOL_VERSIONS="maven=${MAVEN_VERSION} spotbugs=${SPOTBUGS_VERSION} findsecbugs=${FINDSECBUGS_VERSION} pmd=${PMD_VERSION} semgrep=${SEMGREP_VERSION} benchmark=${BENCHMARK_COMMIT} benchmarkutils=${BENCHMARKUTILS_COMMIT} semgrep_rules=${SEMGREP_RULES_COMMIT} codeql=${CODEQL_VERSION}"
 
 WORKDIR /work
 CMD ["bash"]
