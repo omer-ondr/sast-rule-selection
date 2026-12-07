@@ -32,25 +32,40 @@ class _State:
         self.groups: set[int] = set()
         self.cost = 0.0
 
+    # A move "add r" adds r together with its missing prerequisites (Instance.closure).
+    def _move(self, r):
+        if not self.inst.requires[r]:
+            return [r]
+        return [q for q in self.inst.closure(r) if q not in self.sel]
+
     def gain(self, r) -> float:
-        f = self.inst.fires[r]
+        move = self._move(r)
+        if len(move) == 1:
+            f = self.inst.fires[r]
+            return float(self.signed[f][self.count[f] == 0].sum())
+        f = np.unique(np.concatenate([self.inst.fires[q] for q in move]))
         return float(self.signed[f][self.count[f] == 0].sum())
 
     def add_cost(self, r) -> float:
         i = self.inst
-        c = i.rule_cost[r]
-        if i.rule_group[r] not in self.groups:
-            c += i.group_cost[i.rule_group[r]]
-        if i.rule_tool[r] not in self.tools:
-            c += i.tool_cost[i.rule_tool[r]]
+        c, groups, tools = 0.0, set(self.groups), set(self.tools)
+        for q in self._move(r):
+            c += i.rule_cost[q]
+            if i.rule_group[q] not in groups:
+                c += i.group_cost[i.rule_group[q]]
+                groups.add(i.rule_group[q])
+            if i.rule_tool[q] not in tools:
+                c += i.tool_cost[i.rule_tool[q]]
+                tools.add(i.rule_tool[q])
         return float(c)
 
     def add(self, r):
         self.cost += self.add_cost(r)
-        self.count[self.inst.fires[r]] += 1
-        self.sel.append(r)
-        self.groups.add(self.inst.rule_group[r])
-        self.tools.add(self.inst.rule_tool[r])
+        for q in self._move(r):
+            self.count[self.inst.fires[q]] += 1
+            self.sel.append(q)
+            self.groups.add(self.inst.rule_group[q])
+            self.tools.add(self.inst.rule_tool[q])
 
     def copy(self):
         s = _State.__new__(_State)
@@ -100,13 +115,14 @@ def greedy_singleton(inst: Instance, budget: float, lam: float = 1.0) -> Solutio
     st = _greedy_pass(_State(inst, lam), budget, range(inst.n_rules))
     best_single, best_val = None, -np.inf
     for r in range(inst.n_rules):
-        if inst.cost([r]) <= budget + 1e-9:
-            v = inst.objective([r], lam)
+        move = inst.closure(r)  # a single rule with its prerequisites
+        if inst.cost(move) <= budget + 1e-9:
+            v = inst.objective(move, lam)
             if v > best_val:
-                best_single, best_val = r, v
+                best_single, best_val = move, v
     sel = st.sel
     if best_single is not None and best_val > inst.objective(sel, lam):
-        sel = [best_single]
+        sel = best_single
     return _solution("Greedy+singleton", inst, sel, lam, t0)
 
 

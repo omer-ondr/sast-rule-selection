@@ -31,9 +31,12 @@ class Instance:
     case_cat: np.ndarray          # int category index
     categories: list[str]
     fires: list[np.ndarray]       # fires[r] = indices into cases
+    requires: list[list[int]] | None = None  # requires[r] = rules that must be on for r to report
     weight: np.ndarray = field(init=False)  # per-case objective weight (positive number)
 
     def __post_init__(self):
+        if self.requires is None:
+            self.requires = [[] for _ in self.rules]
         n_cat = len(self.categories)
         self.weight = np.zeros(len(self.case_ids))
         for c in range(n_cat):
@@ -59,10 +62,23 @@ class Instance:
 
     # --- evaluation of a rule set ---
     def covered(self, sel) -> np.ndarray:
+        """Cases reported by the enabled rules; a rule whose prerequisites are off reports nothing."""
+        sel = set(sel)
         cov = np.zeros(self.n_cases, dtype=bool)
         for r in sel:
-            cov[self.fires[r]] = True
+            if all(q in sel for q in self.requires[r]):
+                cov[self.fires[r]] = True
         return cov
+
+    def closure(self, r) -> list[int]:
+        """r together with its prerequisites (recursively)."""
+        out, stack = [], [r]
+        while stack:
+            q = stack.pop()
+            if q not in out:
+                out.append(q)
+                stack += self.requires[q]
+        return out
 
     def objective(self, sel, lam: float = 1.0) -> float:
         cov = self.covered(sel)
@@ -92,7 +108,8 @@ class Instance:
         fires = [remap[f[mask[f]]] for f in self.fires]
         return Instance(self.rules, self.rule_tool, self.rule_group, self.rule_cost, self.tools,
                         self.tool_cost, self.groups, self.group_tool, self.group_cost,
-                        self.case_ids[idx], self.case_real[idx], self.case_cat[idx], self.categories, fires)
+                        self.case_ids[idx], self.case_real[idx], self.case_cat[idx], self.categories, fires,
+                        [list(q) for q in self.requires])
 
 
 def load(path="data/processed/instance.json") -> Instance:
@@ -118,4 +135,5 @@ def load(path="data/processed/instance.json") -> Instance:
         case_cat=np.array([categories.index(c["category"]) for c in cases]),
         categories=categories,
         fires=[np.array(sorted(pos[i] for i in d["fires"][r]), dtype=int) for r in rules],
+        requires=[[rules.index(q) for q in d.get("requires", {}).get(r, [])] for r in rules],
     )

@@ -1,0 +1,89 @@
+config,category,tpr,fpr,n_rules,rules
+MILP 100% budget,cmdi,1.0,0.36,2,codeql:java/command-line-injection;codeql:java/exec-tainted-environment
+MILP 100% budget,crypto,1.0,0.0,1,semgrep:java.lang.security.audit.crypto.des-is-deprecated
+MILP 100% budget,hash,0.689922480620155,0.0,2,semgrep:java.lang.security.audit.crypto.use-of-md5;semgrep:java.lang.security.audit.crypto.use-of-sha1
+MILP 100% budget,ldapi,1.0,0.40625,1,codeql:java/ldap-injection
+MILP 100% budget,pathtraver,1.0,0.4888888888888889,1,codeql:java/path-injection
+MILP 100% budget,securecookie,1.0,0.0,1,codeql:java/insecure-cookie
+MILP 100% budget,sqli,1.0,0.375,1,codeql:java/sql-injection
+MILP 100% budget,trustbound,1.0,0.5581395348837209,1,codeql:java/trust-boundary-violation
+MILP 100% budget,weakrand,1.0,0.0,1,codeql:java/insecure-randomness
+MILP 100% budget,xpathi,1.0,0.35,1,codeql:java/xml/xpath-injection
+MILP 100% budget,xss,1.0,0.430622009569378,1,codeql:java/xss
+MILP 50% budget,cmdi,0.8888888888888888,0.768,1,semgrep:java.lang.security.audit.tainted-cmd-from-http-request
+MILP 50% budget,crypto,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.cipher.DesUsageDetector
+MILP 50% budget,hash,0.689922480620155,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.WeakMessageDigestDetector
+MILP 50% budget,ldapi,1.0,0.84375,1,spotbugs:com.h3xstream.findsecbugs.injection.ldap.LdapInjectionDetector
+MILP 50% budget,pathtraver,0.9022556390977443,0.7851851851851852,1,semgrep:java.lang.security.httpservlet-path-traversal
+MILP 50% budget,securecookie,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.cookie.CookieFlagsDetector
+MILP 50% budget,sqli,0.8602941176470589,0.6163793103448276,1,semgrep:java.lang.security.audit.sqli.tainted-sql-from-http-request
+MILP 50% budget,trustbound,0.9156626506024096,0.6744186046511628,2,semgrep:java.lang.security.audit.tainted-session-from-http-request;spotbugs:com.h3xstream.findsecbugs.injection.trust.TrustBoundaryViolationAttributeDetector
+MILP 50% budget,weakrand,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.PredictableRandomDetector
+MILP 50% budget,xpathi,0.9333333333333333,0.65,1,semgrep:java.lang.security.audit.tainted-xpath-from-http-request
+MILP 50% budget,xss,1.0,0.5215311004784688,1,spotbugs:com.h3xstream.findsecbugs.xss.XssServletDetector
+MILP 25% budget,cmdi,0.8888888888888888,0.768,1,semgrep:java.lang.security.audit.tainted-cmd-from-http-request
+MILP 25% budget,crypto,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.cipher.DesUsageDetector
+MILP 25% budget,hash,0.689922480620155,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.WeakMessageDigestDetector
+MILP 25% budget,ldapi,1.0,0.84375,1,spotbugs:com.h3xstream.findsecbugs.injection.ldap.LdapInjectionDetector
+MILP 25% budget,pathtraver,0.9022556390977443,0.7851851851851852,1,semgrep:java.lang.security.httpservlet-path-traversal
+MILP 25% budget,securecookie,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.cookie.CookieFlagsDetector
+MILP 25% budget,sqli,0.8602941176470589,0.6163793103448276,1,semgrep:java.lang.security.audit.sqli.tainted-sql-from-http-request
+MILP 25% budget,trustbound,0.9156626506024096,0.6744186046511628,2,semgrep:java.lang.security.audit.tainted-session-from-http-request;spotbugs:com.h3xstream.findsecbugs.injection.trust.TrustBoundaryViolationAttributeDetector
+MILP 25% budget,weakrand,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.PredictableRandomDetector
+MILP 25% budget,xpathi,0.9333333333333333,0.65,1,semgrep:java.lang.security.audit.tainted-xpath-from-http-request
+MILP 25% budget,xss,1.0,0.5215311004784688,1,spotbugs:com.h3xstream.findsecbugs.xss.XssServletDetector
+B1 all rules,cmdi,1.0,1.0,6,codeql:java/command-line-injection;codeql:java/concatenated-command-line;codeql:java/exec-tainted-environment;semgrep:java.lang.security.audit.command-injection-process-builder;semgrep:java.lang.security.audit.tainted-cmd-from-http-request;spotbugs:com.h3xstream.findsecbugs.injection.command.CommandInjectionDetector
+B1 all rules,crypto,1.0,0.23275862068965517,7,codeql:java/potentially-weak-cryptographic-algorithm;codeql:java/weak-cryptographic-algorithm;semgrep:java.lang.security.audit.crypto.des-is-deprecated;semgrep:java.lang.security.audit.crypto.desede-is-deprecated;spotbugs:com.h3xstream.findsecbugs.crypto.CipherWithNoIntegrityDetector;spotbugs:com.h3xstream.findsecbugs.crypto.cipher.DesUsageDetector;spotbugs:com.h3xstream.findsecbugs.crypto.cipher.TDesUsageDetector
+B1 all rules,hash,1.0,0.308411214953271,4,codeql:java/potentially-weak-cryptographic-algorithm;semgrep:java.lang.security.audit.crypto.use-of-md5;semgrep:java.lang.security.audit.crypto.use-of-sha1;spotbugs:com.h3xstream.findsecbugs.crypto.WeakMessageDigestDetector
+B1 all rules,ldapi,1.0,0.96875,3,codeql:java/ldap-injection;semgrep:java.lang.security.audit.tainted-ldapi-from-http-request;spotbugs:com.h3xstream.findsecbugs.injection.ldap.LdapInjectionDetector
+B1 all rules,pathtraver,1.0,0.9925925925925926,4,codeql:java/path-injection;semgrep:java.lang.security.httpservlet-path-traversal;spotbugs:com.h3xstream.findsecbugs.file.PathTraversalDetector;spotbugs:edu.umd.cs.findbugs.detect.CrossSiteScripting
+B1 all rules,securecookie,1.0,0.0,3,codeql:java/insecure-cookie;semgrep:java.lang.security.audit.cookie-missing-secure-flag;spotbugs:com.h3xstream.findsecbugs.cookie.CookieFlagsDetector
+B1 all rules,sqli,1.0,0.9698275862068966,6,codeql:java/concatenated-sql-query;codeql:java/sql-injection;semgrep:java.lang.security.audit.sqli.jdbc-sqli;semgrep:java.lang.security.audit.sqli.tainted-sql-from-http-request;spotbugs:com.h3xstream.findsecbugs.injection.sql.SqlInjectionDetector;spotbugs:edu.umd.cs.findbugs.detect.FindSqlInjection
+B1 all rules,trustbound,1.0,0.813953488372093,4,codeql:java/trust-boundary-violation;semgrep:java.lang.security.audit.tainted-session-from-http-request;spotbugs:com.h3xstream.findsecbugs.injection.trust.TrustBoundaryViolationAttributeDetector;spotbugs:com.h3xstream.findsecbugs.injection.trust.TrustBoundaryViolationValueDetector
+B1 all rules,weakrand,1.0,0.0,3,codeql:java/insecure-randomness;semgrep:java.lang.security.audit.crypto.weak-random;spotbugs:com.h3xstream.findsecbugs.PredictableRandomDetector
+B1 all rules,xpathi,1.0,0.95,3,codeql:java/xml/xpath-injection;semgrep:java.lang.security.audit.tainted-xpath-from-http-request;spotbugs:com.h3xstream.findsecbugs.xpath.XPathInjectionDetector
+B1 all rules,xss,1.0,0.7751196172248804,4,codeql:java/xss;semgrep:java.lang.security.audit.xss.no-direct-response-writer;spotbugs:com.h3xstream.findsecbugs.xss.XssServletDetector;spotbugs:edu.umd.cs.findbugs.detect.CrossSiteScripting
+B2 Semgrep (p/security-audit),cmdi,0.8888888888888888,0.768,1,semgrep:java.lang.security.audit.tainted-cmd-from-http-request
+B2 Semgrep (p/security-audit),crypto,1.0,0.0,2,semgrep:java.lang.security.audit.crypto.des-is-deprecated;semgrep:java.lang.security.audit.crypto.desede-is-deprecated
+B2 Semgrep (p/security-audit),hash,0.689922480620155,0.0,2,semgrep:java.lang.security.audit.crypto.use-of-md5;semgrep:java.lang.security.audit.crypto.use-of-sha1
+B2 Semgrep (p/security-audit),ldapi,0.9629629629629629,0.875,1,semgrep:java.lang.security.audit.tainted-ldapi-from-http-request
+B2 Semgrep (p/security-audit),pathtraver,0.9022556390977443,0.7851851851851852,1,semgrep:java.lang.security.httpservlet-path-traversal
+B2 Semgrep (p/security-audit),securecookie,1.0,0.0,1,semgrep:java.lang.security.audit.cookie-missing-secure-flag
+B2 Semgrep (p/security-audit),sqli,0.8602941176470589,0.6163793103448276,1,semgrep:java.lang.security.audit.sqli.tainted-sql-from-http-request
+B2 Semgrep (p/security-audit),trustbound,0.5180722891566265,0.4186046511627907,1,semgrep:java.lang.security.audit.tainted-session-from-http-request
+B2 Semgrep (p/security-audit),weakrand,1.0,0.0,1,semgrep:java.lang.security.audit.crypto.weak-random
+B2 Semgrep (p/security-audit),xpathi,0.9333333333333333,0.65,1,semgrep:java.lang.security.audit.tainted-xpath-from-http-request
+B2 Semgrep (p/security-audit),xss,0.8211382113821138,0.5167464114832536,1,semgrep:java.lang.security.audit.xss.no-direct-response-writer
+B2 SpotBugs (core),cmdi,0.0,0.0,0,
+B2 SpotBugs (core),crypto,0.0,0.0,0,
+B2 SpotBugs (core),hash,0.0,0.0,0,
+B2 SpotBugs (core),ldapi,0.0,0.0,0,
+B2 SpotBugs (core),pathtraver,0.022556390977443608,0.014814814814814815,1,spotbugs:edu.umd.cs.findbugs.detect.CrossSiteScripting
+B2 SpotBugs (core),securecookie,0.0,0.0,0,
+B2 SpotBugs (core),sqli,0.5367647058823529,0.5560344827586207,1,spotbugs:edu.umd.cs.findbugs.detect.FindSqlInjection
+B2 SpotBugs (core),trustbound,0.0,0.0,0,
+B2 SpotBugs (core),weakrand,0.0,0.0,0,
+B2 SpotBugs (core),xpathi,0.0,0.0,0,
+B2 SpotBugs (core),xss,0.0040650406504065045,0.0,1,spotbugs:edu.umd.cs.findbugs.detect.CrossSiteScripting
+B2 SpotBugs+FindSecBugs,cmdi,1.0,0.888,1,spotbugs:com.h3xstream.findsecbugs.injection.command.CommandInjectionDetector
+B2 SpotBugs+FindSecBugs,crypto,1.0,0.0,3,spotbugs:com.h3xstream.findsecbugs.crypto.CipherWithNoIntegrityDetector;spotbugs:com.h3xstream.findsecbugs.crypto.cipher.DesUsageDetector;spotbugs:com.h3xstream.findsecbugs.crypto.cipher.TDesUsageDetector
+B2 SpotBugs+FindSecBugs,hash,0.689922480620155,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.WeakMessageDigestDetector
+B2 SpotBugs+FindSecBugs,ldapi,1.0,0.84375,1,spotbugs:com.h3xstream.findsecbugs.injection.ldap.LdapInjectionDetector
+B2 SpotBugs+FindSecBugs,pathtraver,1.0,0.9555555555555556,2,spotbugs:com.h3xstream.findsecbugs.file.PathTraversalDetector;spotbugs:edu.umd.cs.findbugs.detect.CrossSiteScripting
+B2 SpotBugs+FindSecBugs,securecookie,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.cookie.CookieFlagsDetector
+B2 SpotBugs+FindSecBugs,sqli,1.0,0.9051724137931034,2,spotbugs:com.h3xstream.findsecbugs.injection.sql.SqlInjectionDetector;spotbugs:edu.umd.cs.findbugs.detect.FindSqlInjection
+B2 SpotBugs+FindSecBugs,trustbound,1.0,0.813953488372093,2,spotbugs:com.h3xstream.findsecbugs.injection.trust.TrustBoundaryViolationAttributeDetector;spotbugs:com.h3xstream.findsecbugs.injection.trust.TrustBoundaryViolationValueDetector
+B2 SpotBugs+FindSecBugs,weakrand,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.PredictableRandomDetector
+B2 SpotBugs+FindSecBugs,xpathi,1.0,0.95,1,spotbugs:com.h3xstream.findsecbugs.xpath.XPathInjectionDetector
+B2 SpotBugs+FindSecBugs,xss,1.0,0.5215311004784688,2,spotbugs:com.h3xstream.findsecbugs.xss.XssServletDetector;spotbugs:edu.umd.cs.findbugs.detect.CrossSiteScripting
+B2 CodeQL (security-extended),cmdi,1.0,0.512,3,codeql:java/command-line-injection;codeql:java/concatenated-command-line;codeql:java/exec-tainted-environment
+B2 CodeQL (security-extended),crypto,1.0,0.23275862068965517,2,codeql:java/potentially-weak-cryptographic-algorithm;codeql:java/weak-cryptographic-algorithm
+B2 CodeQL (security-extended),hash,1.0,0.308411214953271,1,codeql:java/potentially-weak-cryptographic-algorithm
+B2 CodeQL (security-extended),ldapi,1.0,0.40625,1,codeql:java/ldap-injection
+B2 CodeQL (security-extended),pathtraver,1.0,0.4888888888888889,1,codeql:java/path-injection
+B2 CodeQL (security-extended),securecookie,1.0,0.0,1,codeql:java/insecure-cookie
+B2 CodeQL (security-extended),sqli,1.0,0.8922413793103449,2,codeql:java/concatenated-sql-query;codeql:java/sql-injection
+B2 CodeQL (security-extended),trustbound,1.0,0.5581395348837209,1,codeql:java/trust-boundary-violation
+B2 CodeQL (security-extended),weakrand,1.0,0.0,1,codeql:java/insecure-randomness
+B2 CodeQL (security-extended),xpathi,1.0,0.35,1,codeql:java/xml/xpath-injection
+B2 CodeQL (security-extended),xss,1.0,0.430622009569378,1,codeql:java/xss

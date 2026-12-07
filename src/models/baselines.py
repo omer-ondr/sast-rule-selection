@@ -73,9 +73,10 @@ def b3_union_defaults(inst: Instance, lam=1.0) -> Solution:
 
 def b4_filter(inst: Instance, budget: float, lam=1.0) -> Solution:
     t0 = time.perf_counter()
-    own = {r: inst.objective([r], lam) for r in range(inst.n_rules)}
-    sel = [r for r in range(inst.n_rules) if own[r] > 0]
+    own = {r: inst.objective(inst.closure(r), lam) for r in range(inst.n_rules)}
+    sel = sorted({q for r in range(inst.n_rules) if own[r] > 0 for q in inst.closure(r)})
     while sel and inst.cost(sel) > budget + 1e-9:
         worst = min(sel, key=lambda r: own[r] / max(inst.rule_cost[r], 1e-9))
         sel.remove(worst)
+        sel = [r for r in sel if all(q in sel for q in inst.requires[r])]  # drop orphans
     return _sol("B4 filter heuristic", inst, sel, lam, t0)

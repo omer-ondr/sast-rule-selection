@@ -85,7 +85,8 @@ def generate(template: Instance, n_rules: int, rules_per_tool: int = 15, n_cases
                     case_cat, [f"cat{c}" for c in range(n_cat)], fires)
 
 
-def random_small(n_rules: int, n_cases: int = 60, n_cat: int = 3, n_tools: int = 2, seed: int = 0) -> Instance:
+def random_small(n_rules: int, n_cases: int = 60, n_cat: int = 3, n_tools: int = 2, seed: int = 0,
+                 n_requires: int = 0) -> Instance:
     """A tiny unstructured random instance for unit tests (no template needed)."""
     rng = np.random.default_rng(seed)
     case_cat = rng.integers(n_cat, size=n_cases)
@@ -103,7 +104,14 @@ def random_small(n_rules: int, n_cases: int = 60, n_cat: int = 3, n_tools: int =
             group_tool.append(rule_tool[r])
         rule_group.append(groups.index(key))
     fires = [np.flatnonzero(rng.random(n_cases) < rng.uniform(0.05, 0.4)) for _ in range(n_rules)]
+    requires = [[] for _ in range(n_rules)]
+    for _ in range(n_requires):  # r needs q, with q < r so there are no cycles
+        r = int(rng.integers(1, n_rules))
+        q = int(rng.integers(r))
+        if q not in requires[r]:
+            requires[r].append(q)
     return Instance([f"r{r}" for r in range(n_rules)], rule_tool, rule_group,
                     rng.uniform(1, 10, n_rules), [f"t{t}" for t in range(n_tools)],
                     rng.uniform(5, 30, n_tools), groups, group_tool, rng.uniform(0, 15, len(groups)),
-                    np.arange(n_cases), case_real, case_cat, [f"c{c}" for c in range(n_cat)], fires)
+                    np.arange(n_cases), case_real, case_cat, [f"c{c}" for c in range(n_cat)], fires,
+                    requires)

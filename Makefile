@@ -34,6 +34,10 @@ experiments: env
 	$(PY) -m src.experiments.e6_per_category
 	$(PY) -m src.experiments.e7_cost_validation --skip-runs
 
+check:
+	bash scripts/check/official_scorecard.sh
+	$(PY) scripts/check/compare_scorecard.py
+
 e7-runs:
 	$(PY) -m src.experiments.e7_cost_validation
 

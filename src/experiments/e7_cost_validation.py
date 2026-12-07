@@ -4,7 +4,8 @@
 (b) run the configurations chosen in E1 and the baselines for real (k = 3) and compare the real
     scan time with the predicted cost. Real time = Σ over used tools of the measured run time, plus the
     median CodeQL database time from the cost measurements when CodeQL is used;
-(c) detection additivity: do the findings of a configuration equal the union of its units' solo findings?
+(c) detection model: score predicted from fires() (full-run attribution + prerequisites) vs the findings
+    each measured configuration really produced; the naive "union of solo runs" model for comparison.
 (b) runs the tools and takes about an hour; `--skip-runs` does (a) and (c) only.
 """
 import argparse
@@ -32,12 +33,16 @@ def part_a():
 
 
 def part_c():
-    a = pd.read_csv("data/processed/additivity_check.csv")
-    a["identical"] = (a.only_in_config == 0) & (a.only_in_solos == 0)
-    summ = a.groupby("tool").agg(runs=("run_id", "count"), identical=("identical", "sum"),
-                                 extra_pairs=("only_in_config", "sum"), missing_pairs=("only_in_solos", "sum"),
-                                 union_pairs=("union_size", "sum")).reset_index()
-    save(summ, "e7c_additivity.csv")
+    """Detection model vs the findings each measured configuration really produced."""
+    a = pd.read_csv("data/processed/detection_check.csv")
+    a["model_exact"] = (a.model_only == 0) & (a.actual_only_model == 0)
+    a["solo_exact"] = (a.solo_only == 0) & (a.actual_only_solo == 0)
+    summ = a.groupby("tool").agg(
+        runs=("run_id", "count"), model_exact=("model_exact", "sum"), solo_union_exact=("solo_exact", "sum"),
+        max_abs_score_err_model=("score_err_model", lambda s: s.abs().max()),
+        max_abs_score_err_solo_union=("score_err_solo_union", lambda s: s.abs().max()),
+    ).reset_index()
+    save(summ, "e7c_detection_model.csv")
     print(summ.to_string(index=False))
 
 

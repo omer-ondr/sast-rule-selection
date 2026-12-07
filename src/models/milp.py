@@ -9,6 +9,7 @@ Cases no rule fires on have no variable: they can never be covered.
          x_r − z_j ≤ 0     (r ∈ R(j))         a fired negative is a false positive
          x_r − w_{g(r)} ≤ 0                   rule needs its engine group
          w_g − u_{t(g)} ≤ 0                   engine needs its tool
+         x_r − x_q ≤ 0     (q ∈ requires(r))  prerequisite (measured: a unit that reports only with q)
          Σ a_t u_t + Σ b_g w_g + Σ c_r x_r ≤ B
 x, w, u binary; y, z ∈ [0, 1] (integral at an optimum, see the paper).
 ε is a tiny tie-breaker that prefers the cheaper of two equally scoring rule sets; it is far smaller
@@ -75,6 +76,10 @@ def _build(inst: Instance, budget: float, lam: float, fpr_cap: float | None = No
     for g in range(G):                                # w_g - u_t <= 0
         rows += [k, k]; cols += [ow + g, ou + inst.group_tool[g]]; vals += [1.0, -1.0]
         ub.append(0.0); k += 1
+    for r in range(R):                                # x_r - x_q <= 0: prerequisite q of r
+        for q in inst.requires[r]:
+            rows += [k, k]; cols += [ox + r, ox + q]; vals += [1.0, -1.0]
+            ub.append(0.0); k += 1
     for r in range(R):                                # budget
         rows += [k]; cols += [ox + r]; vals += [inst.rule_cost[r]]
     for g in range(G):

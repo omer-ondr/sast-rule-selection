@@ -12,7 +12,8 @@ import pytest
 from src.data import cwe
 from src.data.candidates import match_findings
 from src.data.parsers import (load_expected, parse_codeql, parse_pmd, parse_semgrep, parse_spotbugs,
-                              semgrep_rule_id, test_number)
+                              semgrep_rule_id)
+from src.data.parsers import test_number as tc_number  # not named test_*: pytest would collect it
 
 EXPECTED_CSV = """# test name, category, real vulnerability, cwe, Benchmark version: 1.2, 2016-06-1
 BenchmarkTest00001,pathtraver,true,22
@@ -30,9 +31,9 @@ def expected(tmp_path):
 
 
 def test_test_number():
-    assert test_number("src/main/java/org/owasp/benchmark/testcode/BenchmarkTest00042.java") == 42
-    assert test_number("BenchmarkTest01234$1") == 1234
-    assert test_number("Utils.java") is None
+    assert tc_number("src/main/java/org/owasp/benchmark/testcode/BenchmarkTest00042.java") == 42
+    assert tc_number("BenchmarkTest01234$1") == 1234
+    assert tc_number("Utils.java") is None
 
 
 def test_load_expected(expected):

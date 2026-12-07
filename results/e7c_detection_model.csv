@@ -1,0 +1,4 @@
+tool,runs,model_exact,solo_union_exact,max_abs_score_err_model,max_abs_score_err_solo_union
+codeql,43,43,43,0.0,0.0
+semgrep,43,43,43,0.0,0.0
+spotbugs,43,43,18,0.0,0.049610198414026196

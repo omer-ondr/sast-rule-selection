@@ -32,8 +32,9 @@ def official_score(inst, sel):
 
 @pytest.mark.parametrize("seed", range(8))
 @pytest.mark.parametrize("lam", [0.0, 1.0, 2.0])
-def test_milp_equals_brute_force(seed, lam):
-    inst = random_small(n_rules=9, seed=seed)
+@pytest.mark.parametrize("n_requires", [0, 3])
+def test_milp_equals_brute_force(seed, lam, n_requires):
+    inst = random_small(n_rules=9, seed=seed, n_requires=n_requires)
     budget = 0.5 * inst.full_cost()
     best, _ = brute_force(inst, budget, lam)
     sol = milp.solve(inst, budget, lam)
@@ -44,7 +45,7 @@ def test_milp_equals_brute_force(seed, lam):
 @pytest.mark.parametrize("seed", range(15))
 @pytest.mark.parametrize("frac", [0.25, 0.5, 1.0])
 def test_greedy_le_milp_le_lp(seed, frac):
-    inst = random_small(n_rules=25, n_cases=120, seed=100 + seed)
+    inst = random_small(n_rules=25, n_cases=120, seed=100 + seed, n_requires=seed % 4)
     budget = frac * inst.full_cost()
     opt = milp.solve(inst, budget, 1.0)
     lp = milp.solve(inst, budget, 1.0, relax=True)
@@ -71,3 +72,11 @@ def test_restrict_cases_reweights():
     sub = inst.restrict_cases(mask)
     sel = [0, 3, 5]
     assert sub.objective(sel, 1.0) == pytest.approx(official_score(sub, sel), abs=1e-12)
+
+
+def test_prerequisite_semantics():
+    inst = random_small(n_rules=6, seed=3)
+    inst.requires[4] = [1]
+    assert not inst.covered([4]).any()           # r4 reports nothing without r1
+    assert inst.closure(4) == [4, 1]
+    assert inst.covered([4, 1])[inst.fires[4]].all()
