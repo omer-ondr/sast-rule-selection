@@ -1,6 +1,6 @@
 """E5 scalability on synthetic instances generated from the real one (src/models/synthetic.py).
 
-|R| ∈ {100, 500, 1000, 5000, 10000}, 5 instances each, λ = 1, budget = 50 % of the full cost.
+|R| ∈ {50, 100, 200, 500, 1000, 2000}, 5 instances each, λ = 1, budget = 50 % of the full cost.
 MILP (300 s limit: objective, dual bound, gap, nodes), LP bound and greedy variants (time, gap to
 the best known bound). Writes one row per (size, seed, method).
 """
@@ -11,7 +11,7 @@ from src.models.synthetic import generate
 
 from .common import TIME_LIMIT, instance, save
 
-SIZES = [100, 500, 1000, 5000, 10000]
+SIZES = [50, 100, 200, 500, 1000, 2000]  # at 5000 even the LP relaxation exceeds 300 s (222k rows)
 SEEDS = range(5)
 BUDGET_FRAC = 0.5
 

@@ -52,7 +52,9 @@ def part_b():
     e1 = e1[~e1.method.isin(["LP relaxation"])].drop_duplicates(["selected"])
     db = load_runs("codeql").query("kind == 'database'").wall_sec.median()
     tool_of = {r: inst.tools[inst.rule_tool[k]] for k, r in enumerate(inst.rules)}
-    rows = []
+    out = RESULTS / "e7b_real_runs.csv"
+    rows = pd.read_csv(out).to_dict("records") if out.exists() else []  # resume: keep finished runs
+    done = {(r["method"], str(r["budget_frac"]), r["rep"]) for r in rows}
     tmp = Path(tempfile.mkdtemp(prefix="e7-"))
     runner.codeql_create_db(tmp / "db")
     for cfg in e1.itertuples():
@@ -61,6 +63,8 @@ def part_b():
         for s in sel:
             by_tool.setdefault(tool_of[s], []).append(s)
         for rep in range(K):
+            if (cfg.method, str(cfg.budget_frac), rep) in done:
+                continue
             real = 0.0
             for tool, units in by_tool.items():
                 wall, _ = RUN[tool](units, tmp / f"{tool}-{rep}")
@@ -68,9 +72,9 @@ def part_b():
             rows.append({"method": cfg.method, "budget_frac": cfg.budget_frac, "rep": rep,
                          "n_rules": len(sel), "tools": cfg.tools, "pred_sec": cfg.cost_sec, "real_sec": real})
             print(f"{cfg.method} {cfg.budget_frac}: pred {cfg.cost_sec:.1f}s real {real:.1f}s", flush=True)
-    df = pd.DataFrame(rows)
-    df["rel_err"] = (df.pred_sec - df.real_sec) / df.real_sec
-    save(df, "e7b_real_runs.csv")
+            df = pd.DataFrame(rows)
+            df["rel_err"] = (df.pred_sec - df.real_sec) / df.real_sec
+            save(df, "e7b_real_runs.csv")  # after every run, so an interrupted E7b can resume
 
 
 def main():

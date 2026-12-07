@@ -1,7 +1,9 @@
 """Synthetic instances with the statistics of the real one (experiment E5 and unit tests).
 
-Each synthetic rule copies a randomly chosen *template* rule of the real instance: its TP rate and FP
-rate inside its category, its own cost and its engine-group kind. Coverage is correlated, as in the
+Each synthetic rule copies a randomly chosen *template* rule of the real instance: its category, its TP
+rate and FP rate inside that category, its own cost and its engine-group kind. Keeping the category
+matters: in the real data FP-free rules exist only in some categories (crypto, hash, weakrand,
+securecookie); moving them to injection categories would make perfect scores reachable. Coverage is correlated, as in the
 real data: every case gets a latent "detectability" d_i ~ Beta(0.5, 0.5); a rule that must cover k cases
 of a category samples them without replacement with probability ∝ d_i. So rules of one category
 overlap heavily, and some cases are covered by almost nobody.
@@ -29,7 +31,7 @@ def _template_stats(t: Instance):
         tp = np.isin(np.flatnonzero(pos), f).sum() / max(pos.sum(), 1)
         fp = np.isin(np.flatnonzero(neg), f).sum() / max(neg.sum(), 1)
         kind = t.groups[t.rule_group[r]].split(":")[-1]
-        stats.append((tp, fp, float(t.rule_cost[r]), kind))
+        stats.append((int(c), tp, fp, float(t.rule_cost[r]), kind))
     return stats
 
 
@@ -57,7 +59,7 @@ def generate(template: Instance, n_rules: int, rules_per_tool: int = 15, n_cases
 
     rules, rule_tool, rule_group, rule_cost, fires = [], [], [], [], []
     for r in range(n_rules):
-        tp, fp, cost, kind = stats[rng.integers(len(stats))]
+        c, tp, fp, cost, kind = stats[rng.integers(len(stats))]
         t = r // rules_per_tool
         key = (t, kind)
         if key not in gidx:
@@ -65,7 +67,6 @@ def generate(template: Instance, n_rules: int, rules_per_tool: int = 15, n_cases
             groups.append(f"tool{t}:{kind}")
             group_tool.append(t)
             group_cost.append(float(rng.choice(template.group_cost)) if len(template.group_cost) else 0.0)
-        c = rng.integers(n_cat)
         chosen = []
         for real, rate in ((True, tp), (False, fp)):
             pool = np.flatnonzero((case_cat == c) & (case_real == real))
