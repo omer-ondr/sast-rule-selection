@@ -3,7 +3,8 @@
 Output: paper/figures/*.pdf (vector, IEEE single-column width 3.5 in).   Run: python -m src.plots.figures
 
 Colour: one fixed categorical order for methods across all figures (MILP blue, greedy orange,
-greedy+bundle aqua, B4 yellow); baselines and bounds are neutral greys. The palette passes the
+greedy+bundle aqua, B4 yellow, local search magenta, MILP from local search green, MILP from greedy
+violet); baselines and bounds are neutral greys. The palette passes the
 colour-vision-deficiency checks of the dataviz validator; three slots are below 3:1 contrast on
 white, so every series also has its own marker and a direct label (readable in greyscale print).
 """
@@ -22,10 +23,12 @@ RES = Path("results")
 OUT = Path("paper/figures")
 
 C = {"MILP": "#257de0", "Greedy": "#f47230", "Greedy+bundle": "#00b894", "B4 filter heuristic": "#f2a600",
-     "MILP (greedy start)": "#6a4ce2"}
-MARK = {"MILP": "o", "Greedy": "s", "Greedy+bundle": "^", "B4 filter heuristic": "D", "MILP (greedy start)": "v"}
+     "Local search": "#ee7fac", "MILP (local-search start)": "#008a17", "MILP (greedy start)": "#6a4ce2"}
+MARK = {"MILP": "o", "Greedy": "s", "Greedy+bundle": "^", "B4 filter heuristic": "D", "MILP (greedy start)": "v",
+        "Local search": "P", "MILP (local-search start)": "o"}
 LABEL = {"MILP": "MILP", "Greedy": "Greedy", "Greedy+bundle": "Greedy+bundle", "B4 filter heuristic": "Filter (B4)",
-         "MILP (greedy start)": "MILP, greedy start"}
+         "MILP (greedy start)": "MILP, greedy start", "Local search": "Local search",
+         "MILP (local-search start)": "MILP, local-search start"}
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
 GREY_DARK, GREY = "#555555", "#9c9c9c"
 W = 3.5  # IEEE column width, inches
@@ -70,10 +73,11 @@ def fig_budget():
     ax.plot(lp.budget_sec, lp.lp_value, color=GREY, lw=1.0, ls=(0, (3, 2)), zorder=1)
     ax.text(lp.budget_sec.iloc[-1], lp.lp_value.iloc[-1] + 0.012, "LP bound", color=INK2, fontsize=6.3,
             ha="right", va="bottom")
-    for m in ["MILP", "Greedy+bundle", "Greedy", "B4 filter heuristic"]:
+    for m in ["MILP", "Local search", "Greedy+bundle", "Greedy", "B4 filter heuristic"]:
         d = e3[e3.method == m].sort_values("budget_sec")
-        ax.plot(d.budget_sec, d.score, color=C[m], marker=MARK[m], drawstyle="steps-post" if False else "default",
-                label=LABEL[m], zorder=3 if m == "MILP" else 2, markeredgecolor="white", markeredgewidth=0.4)
+        big = m == "MILP"  # drawn first and larger, so a tie with local search stays visible
+        ax.plot(d.budget_sec, d.score, color=C[m], marker=MARK[m], ms=4.6 if big else 3.4, lw=1.8 if big else 1.1,
+                label=LABEL[m], zorder=2 if big else 3, markeredgecolor="white", markeredgewidth=0.4)
     # default configurations, labelled in the free area above the curves with a leader line
     place = {"SpotBugs+FSB": (12, 0.60), "Semgrep": (52, 0.65), "CodeQL": (112, 0.62), "All rules (B1)": (222, 0.53)}
     for name, b in _baselines().items():
@@ -86,7 +90,7 @@ def fig_budget():
     ax.set_ylabel("Benchmark score (TPR − FPR)")
     ax.set_ylim(0, 0.8)
     ax.set_xlim(0, 230)
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=4, handlelength=1.6, columnspacing=0.9)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=5, handlelength=1.4, columnspacing=0.7)
     _save(fig, "budget")
 
 
@@ -162,10 +166,14 @@ def fig_scalability():
     g = e5[e5.method.isin(["Greedy", "Greedy+singleton", "Greedy+bundle"])]
     best_g = g.loc[g.groupby(["n_rules", "seed"]).objective.idxmax()].assign(method="Best greedy")
     e5 = pd.concat([e5, best_g])
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(W, 1.85), gridspec_kw={"wspace": 0.42})
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(W, 2.0), gridspec_kw={"wspace": 0.42})
     # the greedy-start line is drawn wide underneath, so where both MILP variants coincide both stay visible
-    series = [("MILP (greedy start)", C["MILP (greedy start)"], "v", "MILP, greedy start", 2.6, 5.0, 2),
-              ("MILP", C["MILP"], "o", "MILP", 1.0, 2.8, 3), ("Best greedy", C["Greedy"], "s", "Best greedy", 1.2, 3.4, 3)]
+    series = [("MILP (local-search start)", C["MILP (local-search start)"], "o", "MILP, local-search start",
+               3.0, 5.4, 1),
+              ("MILP (greedy start)", C["MILP (greedy start)"], "v", "MILP, greedy start", 1.8, 4.0, 2),
+              ("MILP", C["MILP"], "o", "MILP (cold start)", 1.0, 2.8, 3),
+              ("Local search", C["Local search"], "P", "Local search", 1.2, 3.6, 4),
+              ("Best greedy", C["Greedy"], "s", "Best greedy", 1.2, 3.4, 3)]
     for m, col, mk, lab, lw, ms, z in series:
         d = e5[e5.method == m]
         t = d.groupby("n_rules").runtime_sec.median()
@@ -188,13 +196,13 @@ def fig_scalability():
     a2.set_ylabel("Objective / upper bound (%)")
     fail = e5[(e5.method == "MILP") & e5.objective.isna()].groupby("n_rules").size()
     for n, k in fail.items():
-        a2.annotate(f"MILP: {k}/5 with\nno solution", (n, 100 * e5[(e5.method == 'MILP') & (e5.n_rules == n)]
+        a2.annotate(f"cold MILP: no\nincumbent on {k}/5", (n, 100 * e5[(e5.method == 'MILP') & (e5.n_rules == n)]
                     .assign(rel=lambda d: (d.objective / d.upper_bound).fillna(0)).rel.mean()),
                     xytext=(-7, 4), textcoords="offset points", ha="right", va="bottom", fontsize=5.8, color=INK2)
     h, lab = a1.get_legend_handles_labels()
-    order = [1, 0, 2]
-    fig.legend([h[i] for i in order], [lab[i] for i in order], loc="lower center", bbox_to_anchor=(0.5, 0.9),
-               ncol=3, fontsize=6.5, handlelength=1.6)
+    order = [2, 1, 0, 3, 4]
+    fig.legend([h[i] for i in order], [lab[i] for i in order], loc="lower center", bbox_to_anchor=(0.5, 0.88),
+               ncol=3, fontsize=6.3, handlelength=1.6, columnspacing=0.8)
     _save(fig, "scalability")
 
 

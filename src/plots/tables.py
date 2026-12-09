@@ -101,13 +101,105 @@ def numbers() -> dict[str, str]:
     n["abDetMaxLoss"] = f3((v["validated models"] - v["additive detection"]).max())
     n["abDetWorse"] = str(int(((v["validated models"] - v["additive detection"]) > 1e-9).sum()))
     n["abBudgets"] = str(len(v))
+
+    # --- local search, structure of the instance (E1, E3, E9), measurement counts --------------------------
+    n["lsScore"] = f3(full.loc["Local search", "score"])
+    n["lsCost"] = f"{full.loc['Local search', 'cost_sec']:.0f}"
+    q = e1[e1.budget_frac == 0.25].set_index("method")
+    n.update(milpQuarter=f3(q.loc["MILP", "score"]), lsQuarter=f3(q.loc["Local search", "score"]),
+             budgetQuarter=f"{q.loc['MILP', 'budget_sec']:.0f}")
+    n["greedyLoss"] = pct(1 - full.loc["Greedy", "score"] / m.score, 0)
+    e3 = pd.read_csv(RES / "e3_budget.csv")
+    mi = e3[e3.method == "MILP"].sort_values("budget_sec")
+    ls = e3[e3.method == "Local search"].set_index("budget_frac").score
+    n["tieChecks"] = str(int(mi.score_no_tiebreak.notna().sum()))
+    n["jumpBudget"] = f"{mi[mi.score > half.loc['MILP', 'score'] + 1e-6].budget_sec.min():.0f}"
+    n["flatBudget"] = f"{mi[mi.score >= mi.score.max() - 1e-9].budget_sec.min():.0f}"
+    mi = mi.set_index("budget_frac")
+    worse = mi.score - ls.reindex(mi.index)
+    n["lsWorseBudgets"] = str(int((worse > 1e-9).sum()))
+    n["lsBudgets"] = str(len(worse))
+    n["lsMaxLoss"] = f3(worse.max())
+    n["lsMaxLossFrac"] = pct(worse.idxmax(), 0)
+    n["milpAtMaxLoss"] = f3(mi.score[worse.idxmax()])
+    n["lsAtMaxLoss"] = f3(ls[worse.idxmax()])
+    e9 = pd.read_csv(RES / "e9_structure.csv").set_index("key").value
+    n["nMultiCat"] = str(int(float(e9["n_multi_category"])))
+    n["nSingleCat"] = str(int(float(e9["n_rules"])) - int(float(e9["n_multi_category"])))
+    n["maxRulesPerCat"] = str(int(float(e9["max_rules_per_category"])))
+    n["enumScore"] = f3(float(e9["best_score"]))
+    n["tieCost"] = f"{float(e9['cost codeql+spotbugs']):.0f}"
+    n["tieScore"] = f3(float(e9["score codeql+spotbugs"]))
+    n["lsEmptyFull"] = f3(float(e9["empty 1.0"]))
+    n["lsGreedyFull"] = f3(float(e9["greedy 1.0"]))
+    n["lsEmptyTen"] = f3(float(e9["empty 0.1"]))
+    n["lsGreedyTen"] = f3(float(e9["greedy 0.1"]))
+    gl = e4[(e4.method == "Local search") & (e4.budget_frac == 1.0)]
+    n["genLsTest"] = f3(gl.test_score.mean())
+    z = e2[(e2.method == "MILP eps-constraint") & (e2.fpr <= 1e-12)]
+    n["zeroFprTPR"] = f3(z.tpr.max())
+    runs = {t: pd.read_csv(f"data/raw/costs/{t}_runs.csv") for t in ("semgrep", "spotbugs", "codeql")}
+    n["totalRuns"] = str(sum(len(d) for d in runs.values()))
+    sb = runs["spotbugs"]
+    n["spotbugsMeasured"] = str(int(sb[sb.kind == "full"].n_units.iloc[0]))
+    n["spotbugsFullSec"] = f"{sb[sb.kind == 'full'].wall_sec.median():.0f}"
+    n["spotbugsSoloMax"] = f"{sb[sb.kind == 'solo'].groupby('units').wall_sec.median().max():.0f}"
+    cq_ = runs["codeql"]
+    n["codeqlSoloMedian"] = f"{cq_[cq_.kind == 'solo'].groupby('units').wall_sec.median().median():.0f}"
+    real = {c["id"]: c["real"] for c in inst["cases"]}
+    safe = [sum(not real[c] for c in set().union(*(inst["fires"][r] for r, v in inst["rules"].items()
+                                                     if v["tool"] == t))) for t in ("semgrep", "spotbugs", "codeql")]
+    n["safeMin"], n["safeMax"] = str(min(safe)), str(max(safe))
+    # E7b measured the configurations of an earlier E1 run; largest change of predicted time since then
+    e7m = e7.groupby(["method", "budget_frac"], dropna=False).pred_sec.first()
+    cur = e1.set_index(["method", "budget_frac"]).cost_sec
+    n["eSevenDrift"] = f"{max(abs(v - cur[k]) for k, v in e7m.items() if k in cur.index):.1f}"
+    import itertools
+    import numpy as np
+    from src.models.instance import load
+    w = sorted(set(np.round(load().weight, 12)))
+    md = min(abs(x - y) for x, y in itertools.combinations(w, 2))
+    e, mant = f"{md:.1e}".split("e")
+    n["minWeightDiff"] = f"${e}\\cdot 10^{{{int(mant)}}}$"
+    n.update(e5_numbers())
+    return n
+
+
+def e5_numbers() -> dict[str, str]:
+    n = {}
+    e5 = pd.read_csv(RES / "e5_scalability.csv")
+    g = e5[e5.method.isin(["Greedy", "Greedy+singleton", "Greedy+bundle"])]
+    bg = g.groupby(["n_rules", "seed"]).objective.max()
+    piv = e5.pivot_table(index=["n_rules", "seed"], columns="method", values="objective")
+    n_opt = int(max(k for k, v in e5[(e5.method == "MILP") & (e5.mip_gap.fillna(1) < 1e-3)]
+                             .groupby("n_rules").size().items() if v == 5))
+    small = piv[piv.index.get_level_values(0) <= n_opt]
+    d = (small["MILP"] - bg[small.index]).groupby(level=0).mean()
+    n["optSolveMax"] = f"{e5[(e5.method == 'MILP') & (e5.n_rules <= n_opt)].runtime_sec.max():.0f}"
+    n["milpOverGreedyMin"], n["milpOverGreedyMax"] = f"{100 * d.min():.0f}", f"{100 * d.max():.0f}"
+    gap = e5.groupby(["method", "n_rules"]).gap_to_bound.mean()
+    n["lsGapSmallMax"] = pct(max(gap["Local search", k] for k in (50, 100, 200) if k <= n_opt))
+    for size, tag in ((1000, "Thousand"), (2000, "TwoK")):
+        n[f"lsGap{tag}"] = pct(gap["Local search", size], 0)
+        n[f"warmGap{tag}"] = pct(gap["MILP (greedy start)", size], 0)
+        n[f"greedyGap{tag}"] = pct(gap["Greedy", size], 0)
+        if ("MILP (local-search start)", size) in gap.index:
+            n[f"lsStartGap{tag}"] = pct(gap["MILP (local-search start)", size], 0)
+    n["lsMaxTime"] = f"{e5[e5.method == 'Local search'].runtime_sec.max():.1f}"
+    big = piv[piv.index.get_level_values(0) >= 1000]
+    n["lsBeatsCold"] = str(int((big["Local search"] > big["MILP"].fillna(-1) + 1e-9).sum()))
+    n["bigInstances"] = str(len(big))
+    if "MILP (local-search start)" in piv:
+        imp = piv["MILP (local-search start)"] - piv["Local search"]
+        n["lsStartImproves"] = str(int((imp[imp.index.get_level_values(0) >= 500] > 1e-6).sum()))
+        n["lsStartBig"] = str(int((imp.index.get_level_values(0) >= 500).sum()))
     return n
 
 
 def tab_main() -> str:
     e1 = pd.read_csv(RES / "e1_main.csv")
-    name = {"MILP": "MILP (exact)", "Greedy": "Greedy", "Greedy+bundle": "Greedy+bundle",
-            "B4 filter heuristic": "Filter heuristic (B4)"}
+    name = {"MILP": "MILP (exact)", "Local search": "Local search", "Greedy": "Greedy",
+            "Greedy+bundle": "Greedy+bundle", "B4 filter heuristic": "Filter heuristic (B4)"}
     lines = [r"\begin{tabular}{@{}l r r r r r@{}}", r"\toprule",
              r"Configuration & Score & TPR & FPR & Time (s) & Rules \\", r"\midrule",
              r"\multicolumn{6}{@{}l}{\emph{Default configurations (no optimization)}} \\"]

@@ -161,6 +161,13 @@ Structure to discuss in the paper:
    - **tool-bundle** candidates (tool + its best k rules as one move), to address the fixed-charge issue.
 3. **LP relaxation**: upper bound; used to report the greedy gap on large instances where the MILP times
    out. Optional: randomized rounding.
+4. **Local search** (added after review): best-improvement add/drop moves (add a rule with its
+   prerequisites, drop a rule with its dependents), from the empty set and from the greedy solution, best
+   of both. Also used as a warm start for the MILP in E5.
+
+Ties in the MILP are broken lexicographically: stage 1 maximizes the score, stage 2 minimizes the scan
+time (then the number of rules; for the ε-constraint, the FPR) at that score. A small cost term in the
+objective is not provably harmless and failed numerically in a test.
 
 Baselines (no optimization):
 - B1: all rules of all tools
@@ -173,7 +180,8 @@ Baselines (no optimization):
 ## 6. Experiments
 - **E1 Main result:** λ = 1, B = cost of B1, then B at 25/50/75%. Table: TPR, FPR, score, #rules,
   #tools, predicted cost, solve time for MILP, greedy variants and B1–B4.
-- **E2 Pareto front:** **ε-constraint** method (max TPR s.t. FPR ≤ ε, sweep ε) gives the true front;
+- **E2 Pareto front:** **ε-constraint** method (max TPR s.t. FPR ≤ ε; ε set just below the FPR of
+  each solution until ε < 0, ε-row scaled by 1e3 against HiGHS's 1e-6 row tolerance) gives the true front;
   also mark the weighted-sum (λ ∈ [0, 3]) points, which only find supported (convex-hull) points. Greedy
   points on the same plot.
 - **E3 Budget sweep:** objective vs B for MILP, greedy and the LP bound.
@@ -184,6 +192,8 @@ Baselines (no optimization):
   TP/FP ratio per rule, costs, number of tools and categories), |R| ∈ {100, 500, 1k, 5k, 10k}, 5 instances
   each. MILP time and gap (300 s limit) vs greedy time and gap to LP bound.
 - **E6 Per-CWE breakdown** of the selected rules (which tools win which categories).
+- **E9 Instance structure:** rules that span categories, exact optimum by enumeration over tool subsets
+  and per-category rule subsets, local search from each start. Shows why the real instance is easy.
 - **E7 Cost-model validation:** (a) prediction error (MAPE, max error) of M0/M1/M2 on the held-out
   random-subset runs of §3.1; (b) actually run the configurations selected in E1 (and B1–B4) in the
   container (k = 3) and compare real time with the predicted cost; (c) detection model: for every
@@ -252,6 +262,9 @@ Right: the selected subset plus the Pareto plot thumbnail and the headline numbe
 | 7 | Paper I, II, VII, abstract; verify references | full draft, 7–8 pages |
 | 8 | Graphical abstract, page check, fresh-clone `make all` in Docker | submission ready |
 
-Status (2026-12-09): all phases done except the final fresh-clone check. Experiments E1–E8 done
-(E8 = model ablation: optimizing with the naive cost/detection models). Figures, tables, number macros
-and the graphical abstract are generated from results/; paper/main.tex compiles to 7 pages.
+Status (2026-12-09): all phases done. Revision after an independent review (REVISION_TASKS.md): local
+search added (it reaches the optimum on the real instance, which is small, nearly separable by category
+and not budget-bound at the full budget; it falls behind when the budget binds), lexicographic tie-break,
+exact iterative ε-constraint, E9 structure checks, E5 with local search and a MILP started from it,
+related work extended. Figures, tables, number macros and the graphical abstract are generated from
+results/.
