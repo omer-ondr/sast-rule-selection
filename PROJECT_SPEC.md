@@ -5,7 +5,7 @@
 > Do not hand-edit results.
 
 ## 0. Deliverables and grading goals (deadline: 8 days)
-1. IEEE-format paper (LaTeX, `IEEEtran` conference class), **≤ 10 pages**
+1. IEEE-format paper (LaTeX, `IEEEtran` conference class), **≤ 10 pages; target 7–8 pages** (the instructor prefers that length)
 2. Code repo (GitHub) that reproduces every result with one command (see §1)
 3. Graphical abstract (single image, PNG + PDF)
 
@@ -218,7 +218,7 @@ Tests: instance builder (on a tiny hand-made SARIF fixture), the score computati
 hand-computed example), the "greedy ≤ MILP ≤ LP bound" invariant on small random instances, and
 MILP == brute force on tiny instances.
 
-## 8. Paper outline (≤ 10 pages)
+## 8. Paper outline (target 7–8 pages, hard limit 10)
 - Abstract (150–250 words) + Index Terms
 - I Introduction: alert fatigue, multi-tool SAST cost; contributions (formulation that reproduces the
   official score, structural analysis, empirical study with generalization and timing validation)
@@ -249,7 +249,7 @@ Right: the selected subset plus the Pareto plot thumbnail and the headline numbe
 | 4 | E1–E4, E6 | CSVs in `results/` |
 | 5 | E5, E7 + all figures and tables | figures in `paper/figures/` |
 | 6 | Paper III–VI | draft |
-| 7 | Paper I, II, VII, abstract; verify references | full draft ≤ 10 pages |
+| 7 | Paper I, II, VII, abstract; verify references | full draft, 7–8 pages |
 | 8 | Graphical abstract, page check, fresh-clone `make all` in Docker | submission ready |
 
 Status (2026-12-07): phases 1–3 done. Matching verified against the official scorecard (0 differing
