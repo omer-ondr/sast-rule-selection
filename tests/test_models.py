@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from src.models import greedy, milp
+from src.models.local_search import local_search, local_search_best
 from src.models.synthetic import random_small
 
 
@@ -93,3 +94,58 @@ def test_warm_start_never_worse_than_start(seed):
     assert warm.objective == pytest.approx(opt.objective, abs=1e-9)
     tiny = milp.solve(inst, budget, 1.0, warm_start=g.selected, time_limit=1e-3)  # stops at once
     assert tiny.objective >= g.objective - 1e-9
+
+
+def _closed(inst, sel):
+    return all(q in sel for r in sel for q in inst.requires[r])
+
+
+@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize("frac", [0.25, 0.5, 1.0])
+def test_local_search_feasible_and_local_optimum(seed, frac):
+    inst = random_small(n_rules=20, n_cases=100, seed=400 + seed, n_requires=seed % 4)
+    budget = frac * inst.full_cost()
+    opt = milp.solve(inst, budget, 1.0)
+    for start in ([], greedy.greedy(inst, budget, 1.0).selected):
+        s = local_search(inst, budget, 1.0, start=start)
+        sel = set(s.selected)
+        assert s.cost <= budget + 1e-6 and _closed(inst, sel)
+        assert s.objective <= opt.objective + 1e-9
+        f, c = inst.objective(sel), inst.cost(sel)
+        for r in range(inst.n_rules):  # no single add or drop move improves (f, -cost)
+            if r in sel:
+                t = sel - {r} - {q for q in sel if r in inst.closure(q)}
+            else:
+                t = sel | set(inst.closure(r))
+            if inst.cost(t) <= budget + 1e-9:
+                g = inst.objective(t)
+                assert g <= f + 1e-12 and not (abs(g - f) <= 1e-12 and inst.cost(t) < c - 1e-9)
+    best = local_search_best(inst, budget, 1.0)
+    assert best.objective >= greedy.greedy(inst, budget, 1.0).objective - 1e-12
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_tie_break_does_not_change_score(seed):
+    inst = random_small(n_rules=12, seed=500 + seed, n_requires=2)
+    for frac in (0.3, 0.6, 1.0):
+        b = frac * inst.full_cost()
+        assert milp.solve(inst, b, 1.0).objective == pytest.approx(
+            milp.solve(inst, b, 1.0, tie_break=False).objective, abs=1e-9)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_eps_constraint_front_equals_brute_force(seed):
+    """The iterative ε-constraint loop of E2 gives exactly the brute-force Pareto front (TPR max, FPR min)."""
+    inst = random_small(n_rules=9, seed=700 + seed, n_requires=2)
+    budget = inst.full_cost()
+    pts = {tuple(np.round(inst.tpr_fpr(s), 9)) for k in range(inst.n_rules + 1)
+           for s in itertools.combinations(range(inst.n_rules), k)}
+    front = {p for p in pts if not any(q[0] >= p[0] and q[1] <= p[1] and q != p for q in pts)}
+    found, eps, prev = set(), inst.tpr_fpr(range(inst.n_rules))[1] + 1e-6, np.inf
+    while eps >= 0:
+        sol = milp.solve(inst, budget, lam=0.0, fpr_cap=float(eps))
+        tpr, fpr = inst.tpr_fpr(sol.selected)
+        assert fpr <= eps + 1e-9 and fpr < prev
+        found.add(tuple(np.round((tpr, fpr), 9)))
+        prev, eps = fpr, fpr - 1e-6
+    assert found == front

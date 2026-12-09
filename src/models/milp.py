@@ -1,10 +1,11 @@
-"""Exact MILP (PROJECT_SPEC §4) and its LP relaxation, solved with HiGHS (highspy, default options).
+"""Exact MILP (PROJECT_SPEC §4) and its LP relaxation, solved with HiGHS (highspy; default options, the
+relative MIP gap 1e-4 and the time limit are set explicitly).
 
 Variables, in this order:  x_r (rules) | w_g (engine groups) | u_t (tools) | y_i (positives that some
 rule fires on) | z_j (negatives that some rule fires on; only when λ > 0).
 Cases no rule fires on have no variable: they can never be covered.
 
-    max  Σ_i w_i y_i − λ Σ_j w_j z_j − ε·cost
+    max  Σ_i w_i y_i − λ Σ_j w_j z_j
     s.t. y_i − Σ_{r∈R(i)} x_r ≤ 0           coverage
          x_r − z_j ≤ 0     (r ∈ R(j))         a fired negative is a false positive
          x_r − w_{g(r)} ≤ 0                   rule needs its engine group
@@ -14,8 +15,14 @@ Cases no rule fires on have no variable: they can never be covered.
 x, w, u binary; y, z ∈ [0, 1] (integral at an optimum, see the paper).
 Warm start (solve(..., warm_start=S)): a feasible rule set, e.g. the greedy solution, is given to HiGHS
 as the first incumbent, so the MILP can never return anything worse than it, even at the time limit.
-ε is a tiny tie-breaker that prefers the cheaper of two equally scoring rule sets; it is far smaller
-than the smallest possible change of the score, so it never trades score for time.
+Ties are broken lexicographically (tie_break=True, the default): stage 1 maximizes the score alone; if it
+is solved to optimality, stage 2 minimizes the scan time plus RULE_SEC per rule (for the ε-constraint
+version, max TPR s.t. FPR ≤ ε, it minimizes the FPR instead, which makes each point Pareto-optimal) (fewer rules among sets of
+equal time; some fitted rule costs are 0) subject to score ≥ stage-1 score − SCORE_TOL, started from the
+stage-1 solution. A tie-breaking term inside a single objective is avoided on purpose: two selections can
+differ in score by less than any useful ε·B (3.6e-6 < 1e-7·221 on the Benchmark), and coefficients near
+HiGHS's tolerances (1e-9) made the solver return a wrong optimum in a test. Bound, gap and node count are
+those of stage 1; the runtime is the total.
 """
 from __future__ import annotations
 
@@ -24,11 +31,15 @@ from dataclasses import dataclass
 
 import numpy as np
 import highspy
-from scipy.sparse import coo_matrix
+from scipy.sparse import coo_matrix, csr_matrix, vstack
 
 from .instance import Instance
 
-EPS_COST = 1e-7  # per second; smallest score step is ~3e-4 on the Benchmark
+MIP_REL_GAP = 1e-4  # HiGHS default, set explicitly
+SCORE_TOL = 1e-9    # stage 2 may lose at most this much score (plus HiGHS's feasibility tolerance)
+RULE_SEC = 1e-3     # stage 2: one millisecond per rule
+FPR_ROW_SCALE = 1e3  # ε-row in units of 1e-3 FPR: HiGHS accepts a row violation of 1e-6 (its
+                     # mip_feasibility_tolerance), which would otherwise be an FPR error of 1e-6
 
 
 @dataclass
@@ -55,9 +66,6 @@ def _build(inst: Instance, budget: float, lam: float, fpr_cap: float | None = No
     n = oz + len(neg)
 
     c = np.zeros(n)
-    c[ox:ox + R] = EPS_COST * inst.rule_cost
-    c[ow:ow + G] = EPS_COST * inst.group_cost
-    c[ou:ou + T] = EPS_COST * inst.tool_cost
     c[oy:oy + len(pos)] = -inst.weight[pos]
     c[oz:oz + len(neg)] = lam * inst.weight[neg]
 
@@ -91,8 +99,8 @@ def _build(inst: Instance, budget: float, lam: float, fpr_cap: float | None = No
     ub.append(budget); k += 1
     if fpr_cap is not None:                           # ε-constraint: Σ w_j z_j <= ε (category-averaged FPR)
         for b, j in enumerate(neg):
-            rows += [k]; cols += [oz + b]; vals += [inst.weight[j]]
-        ub.append(fpr_cap); k += 1
+            rows += [k]; cols += [oz + b]; vals += [FPR_ROW_SCALE * inst.weight[j]]
+        ub.append(FPR_ROW_SCALE * fpr_cap); k += 1
 
     A = coo_matrix((vals, (rows, cols)), shape=(k, n)).tocsr()
     integrality = np.zeros(n)
@@ -131,14 +139,41 @@ def _highs(c, A, ub, integrality, relax, time_limit):
                            for t in integrality]
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
+    h.setOptionValue("mip_rel_gap", MIP_REL_GAP)
     if time_limit is not None:
         h.setOptionValue("time_limit", float(time_limit))
     h.passModel(lp)
     return h
 
 
+def _cheapest_of_equal_score(inst, c, A, ub, integrality, ox, offsets, sol1, time_limit, min_fpr=False):
+    """Stage 2: min cost + RULE_SEC·|S| s.t. stage-1 objective ≤ its optimum + SCORE_TOL (it is minimized).
+    min_fpr (ε-constraint): minimize the FPR instead, so that every point is Pareto-optimal, not only weakly."""
+    ow, ou, oz, neg = offsets[0], offsets[1], offsets[3], offsets[5]
+    R, G, T = inst.n_rules, len(inst.groups), len(inst.tools)
+    v1 = np.asarray(sol1.col_value)
+    c2 = np.zeros_like(c)
+    if min_fpr:
+        c2[oz:oz + len(neg)] = inst.weight[neg]
+    else:
+        c2[ox:ox + R] = inst.rule_cost + RULE_SEC
+        c2[ow:ow + G] = inst.group_cost
+        c2[ou:ou + T] = inst.tool_cost
+    A2 = vstack([A, csr_matrix(c.reshape(1, -1))]).tocsr()
+    ub2 = np.append(ub, float(c @ v1) + SCORE_TOL)
+    h = _highs(c2, A2, ub2, integrality, False, time_limit)
+    start = highspy.HighsSolution()
+    start.col_value = list(v1)
+    start.value_valid = True
+    h.setSolution(start)
+    h.run()
+    sol2 = h.getSolution()
+    return sol2 if sol2.value_valid else sol1
+
+
 def solve(inst: Instance, budget: float, lam: float = 1.0, relax: bool = False,
-          time_limit: float | None = 300.0, fpr_cap: float | None = None, warm_start=None) -> Solution:
+          time_limit: float | None = 300.0, fpr_cap: float | None = None, warm_start=None,
+          tie_break: bool = True) -> Solution:
     """Maximize f(S) = TPR − λ·FPR under the budget; with fpr_cap (and λ = 0): max TPR s.t. FPR ≤ fpr_cap.
     warm_start: a feasible rule set given to HiGHS as the first incumbent (ignored for the LP)."""
     c, A, ub, integrality, ox, offsets = _build(inst, budget, lam, fpr_cap)
@@ -150,10 +185,13 @@ def solve(inst: Instance, budget: float, lam: float = 1.0, relax: bool = False,
         h.setSolution(sol)
     t0 = time.perf_counter()
     h.run()
-    runtime = time.perf_counter() - t0
     status = h.modelStatusToString(h.getModelStatus())
     info = h.getInfo()
     sol = h.getSolution()
+    if tie_break and not relax and status == "Optimal" and sol.value_valid:
+        left = None if time_limit is None else max(time_limit - (time.perf_counter() - t0), 1.0)
+        sol = _cheapest_of_equal_score(inst, c, A, ub, integrality, ox, offsets, sol, left, fpr_cap is not None)
+    runtime = time.perf_counter() - t0
     name = "LP relaxation" if relax else ("MILP (greedy start)" if warm_start is not None else "MILP")
     if not sol.value_valid:
         return Solution(name, [], float("nan"), float("nan"), runtime, status=status)
