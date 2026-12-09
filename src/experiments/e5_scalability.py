@@ -10,7 +10,7 @@ import pandas as pd
 from src.models import greedy, milp
 from src.models.synthetic import generate
 
-from .common import TIME_LIMIT, instance, save
+from .common import RESULTS, TIME_LIMIT, instance, save
 
 SIZES = [50, 100, 200, 500, 1000, 2000]  # at 5000 even the LP relaxation exceeds 300 s (222k rows)
 SEEDS = range(5)
@@ -19,9 +19,13 @@ BUDGET_FRAC = 0.5
 
 def main():
     template = instance()
-    rows = []
+    out = RESULTS / "e5_scalability.csv"
+    rows = pd.read_csv(out).to_dict("records") if out.exists() else []  # resume: skip finished instances
+    done = {(int(r["n_rules"]), int(r["seed"])) for r in rows}
     for n in SIZES:
         for seed in SEEDS:
+            if (n, seed) in done:
+                continue
             inst = generate(template, n_rules=n, seed=1000 * n + seed)
             budget = BUDGET_FRAC * inst.full_cost()
             heur = [greedy.greedy(inst, budget, 1.0), greedy.greedy_singleton(inst, budget, 1.0),
@@ -37,8 +41,9 @@ def main():
                              "objective": s.objective, "runtime_sec": s.runtime_sec, "bound": s.bound,
                              "lp_value": s.lp_value, "mip_gap": s.gap, "nodes": s.nodes, "status": s.status,
                              "upper_bound": ub, "gap_to_bound": (ub - s.objective) / max(abs(ub), 1e-12)})
-            print(f"n={n} seed={seed}: MILP {sols[0].objective:.4f} ({sols[0].runtime_sec:.0f}s gap {sols[0].gap:.3f}) | "
-                  f"MILP+start {sols[1].objective:.4f} ({sols[1].runtime_sec:.0f}s gap {sols[1].gap:.3f}) | "
+            def fmt(m):  # gap is None when HiGHS found no feasible solution within the time limit
+                return f"{m.objective:.4f} ({m.runtime_sec:.0f}s gap {m.gap if m.gap is None else round(m.gap, 3)})"
+            print(f"n={n} seed={seed}: MILP {fmt(sols[0])} | MILP+start {fmt(sols[1])} | "
                   f"best greedy {best.objective:.4f}", flush=True)
             save(pd.DataFrame(rows), "e5_scalability.csv")
 
