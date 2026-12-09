@@ -407,7 +407,9 @@ held-out half, so it does not overfit within the Benchmark; greedy reaches \genG
 We ran each of the \realConfigs{} distinct configurations of Table~\ref{tab:main} three times in random order, with
 a fixed control scan (median \controlMedian\,s) timed every six runs to detect machine drift. Predicted and
 measured times agree with a mean absolute error of \realMape{} and no bias (Fig.~\ref{fig:cost}); the largest
-relative errors occur on short scans of a few seconds. An earlier measurement session in which the machine slowed
+relative errors occur on short scans of a few seconds. (The configurations come from an earlier E1 run with
+the same solver called through SciPy; in two cases it broke ties between equally scoring rules differently from
+Table~\ref{tab:main}, which changes the predicted time by less than 0.2\,s.) An earlier measurement session in which the machine slowed
 down was detected by its drift and discarded.
 
 \begin{figure}[t]

@@ -7,7 +7,7 @@ MILP 100% budget,pathtraver,1.0,0.4888888888888889,1,codeql:java/path-injection
 MILP 100% budget,securecookie,1.0,0.0,1,codeql:java/insecure-cookie
 MILP 100% budget,sqli,1.0,0.375,1,codeql:java/sql-injection
 MILP 100% budget,trustbound,1.0,0.5581395348837209,1,codeql:java/trust-boundary-violation
-MILP 100% budget,weakrand,1.0,0.0,1,codeql:java/insecure-randomness
+MILP 100% budget,weakrand,1.0,0.0,1,semgrep:java.lang.security.audit.crypto.weak-random
 MILP 100% budget,xpathi,1.0,0.35,1,codeql:java/xml/xpath-injection
 MILP 100% budget,xss,1.0,0.430622009569378,1,codeql:java/xss
 MILP 50% budget,cmdi,0.8888888888888888,0.768,1,semgrep:java.lang.security.audit.tainted-cmd-from-http-request
@@ -22,7 +22,7 @@ MILP 50% budget,weakrand,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.Predictabl
 MILP 50% budget,xpathi,0.9333333333333333,0.65,1,semgrep:java.lang.security.audit.tainted-xpath-from-http-request
 MILP 50% budget,xss,1.0,0.5215311004784688,1,spotbugs:com.h3xstream.findsecbugs.xss.XssServletDetector
 MILP 25% budget,cmdi,0.8888888888888888,0.768,1,semgrep:java.lang.security.audit.tainted-cmd-from-http-request
-MILP 25% budget,crypto,1.0,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.cipher.DesUsageDetector
+MILP 25% budget,crypto,1.0,0.0,2,spotbugs:com.h3xstream.findsecbugs.crypto.CipherWithNoIntegrityDetector;spotbugs:com.h3xstream.findsecbugs.crypto.cipher.DesUsageDetector
 MILP 25% budget,hash,0.689922480620155,0.0,1,spotbugs:com.h3xstream.findsecbugs.crypto.WeakMessageDigestDetector
 MILP 25% budget,ldapi,1.0,0.84375,1,spotbugs:com.h3xstream.findsecbugs.injection.ldap.LdapInjectionDetector
 MILP 25% budget,pathtraver,0.9022556390977443,0.7851851851851852,1,semgrep:java.lang.security.httpservlet-path-traversal
