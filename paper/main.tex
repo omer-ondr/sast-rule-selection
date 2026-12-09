@@ -117,22 +117,12 @@ mixed-integer programming~\cite{wolsey1998} is practical here because the instan
 we solve it with HiGHS~\cite{huangfu2018}.
 
 % =====================================================================================================
-\section{Data and Measurements}\label{sec:data}
+\section{Problem Formulation}\label{sec:model}
 
-\subsection{Benchmark and tools}
-The OWASP Benchmark for Java v1.2~\cite{owaspbenchmark} contains \nCases{} small servlets in 11 vulnerability
-categories (CWE classes such as SQL injection or weak hashing); \nPos{} contain a real vulnerability and \nNeg{}
-are deliberately safe look-alikes. We ran Semgrep 1.188 (all 126 Java rules of the community rule set), SpotBugs
-4.10.5 with FindSecBugs 1.14 (all detectors, maximum effort), CodeQL 2.27.6 (the 124 queries of the
-\texttt{java-security-extended} suite) and PMD 7.30. All tools, the Benchmark and its scoring utilities are pinned
-to exact versions or commits in a Docker image.
+We first define the objective and the decision units, then derive the cost and detection structure from
+measurements (the measurement protocol is given in Section~\ref{sec:setup}), and finally state the model.
 
-\textbf{Official matching.} A finding counts for a case if it is in the case's file and its CWE matches the
-category, after the tool-specific CWE translations of the official scorecard (BenchmarkUtils). We reimplemented
-these rules and compared our result with the official scorecard tool on the full runs: for all three tools the
-per-case outcome is identical on all \nCases{} cases. PMD's rules map to no Benchmark CWE, so PMD scores 0 and is
-dropped.
-
+\subsection{Objective and decision units}
 \textbf{Score.} For a set of enabled rules $S$, let $\mathrm{TPR}_c(S)$ and $\mathrm{FPR}_c(S)$ be the fractions
 of real and safe cases of category $c$ that $S$ flags. The official score is
 \begin{equation}\label{eq:score}
@@ -155,9 +145,8 @@ real and safe cases that at least one candidate of the tool reports}
 \input{generated/tab_instance.tex}
 \end{table}
 
-\subsection{Scan time is not additive}
-We timed every tool single-threaded inside the container (4 CPUs, 8\,GB), in a seeded random order after a
-discarded warm-up: the empty configuration (5 runs), every unit alone (3 runs), 40 random subsets, and the full
+\subsection{Cost: scan time is not additive}
+We timed each tool on the empty configuration (5 runs), every unit alone (3 runs), 40 random subsets, and the full
 candidate set (3 runs), 290 runs in total. Time does not add up: SpotBugs with all 18 candidate detectors takes
 23\,s, although single detectors take up to 20\,s each, because the FindSecBugs taint engine is built once and
 shared. CodeQL needs a \fixedCodeql\,s fixed charge (database creation and query compilation) before the first
@@ -182,7 +171,7 @@ The naive model overestimates SpotBugs configurations by \mapeAddSpotbugs{} on a
 \input{generated/tab_cost.tex}
 \end{table}
 
-\subsection{Detections are not always additive}
+\subsection{Detections: not always additive}
 The parsed findings of all 290 timed runs let us test whether a configuration reports exactly the union of what
 its rules report alone. This holds in all \detRuns{} measured multi-rule configurations of Semgrep and CodeQL, but
 not for SpotBugs: \texttt{XssServletDetector} reports fewer cases when another taint detector shares the engine,
@@ -191,8 +180,7 @@ unit's detections from the run with all candidates enabled, attribute bug patter
 and add the measured prerequisite as a constraint. This detection model predicts the score of every measured
 configuration exactly, whereas the naive union of solo runs is off by up to \soloUnionErr.
 
-% =====================================================================================================
-\section{Optimization Model}\label{sec:model}
+\subsection{Mixed-integer program}
 
 \textbf{Sets and data.} Tools $t\in T$, engines $g\in G$ with tool $t(g)$, rules $r\in R$ with engine $g(r)$;
 categories $C$; positive cases $P=\bigcup_c P_c$ and negative cases $N=\bigcup_c N_c$; $R(i)\subseteq R$ is the set
@@ -273,7 +261,7 @@ problem exactly, and Section~\ref{sec:results} shows the price of not doing so.
 \end{remark}
 
 % =====================================================================================================
-\section{Methods}\label{sec:methods}
+\section{Method}\label{sec:methods}
 
 \textbf{Exact.} The MILP is solved with HiGHS 1.16~\cite{huangfu2018} (branch-and-cut, default settings, relative
 gap $10^{-4}$, 300\,s limit). For the trade-off curve we solve the $\varepsilon$-constraint
@@ -308,15 +296,44 @@ and filling it greedily as one move, so that a large fixed charge can be paid at
 prerequisites of a rule. The \emph{filter heuristic} (B4) mimics a careful engineer: keep every rule whose own score
 is positive, then drop the rules with the lowest score per second until the budget is met.
 
-\textbf{Baselines without optimization.} B1 enables all \nRules{} candidates; B2 runs each tool with its default
-security set (Semgrep \texttt{p/security-audit}, SpotBugs core, SpotBugs\,+\,FindSecBugs, CodeQL
-\texttt{security-extended}); B3 is the union of the defaults.
-
 \textbf{Warm start.} For large instances we also give the best greedy solution to HiGHS as the initial incumbent,
 so the MILP never returns anything worse than the heuristic, even at the time limit.
 
 % =====================================================================================================
-\section{Results}\label{sec:results}
+\section{Experimental Setup}\label{sec:setup}
+
+\textbf{Data and tools.} The OWASP Benchmark for Java v1.2~\cite{owaspbenchmark} contains \nCases{} small servlets in 11 vulnerability
+categories (CWE classes such as SQL injection or weak hashing); \nPos{} contain a real vulnerability and \nNeg{}
+are deliberately safe look-alikes. We ran Semgrep 1.188 (all 126 Java rules of the community rule set), SpotBugs
+4.10.5 with FindSecBugs 1.14 (all detectors, maximum effort), CodeQL 2.27.6 (the 124 queries of the
+\texttt{java-security-extended} suite) and PMD 7.30. All tools, the Benchmark and its scoring utilities are pinned
+to exact versions or commits in a Docker image.
+
+\textbf{Official matching.} A finding counts for a case if it is in the case's file and its CWE matches the
+category, after the tool-specific CWE translations of the official scorecard (BenchmarkUtils). We reimplemented
+these rules and compared our result with the official scorecard tool on the full runs: for all three tools the
+per-case outcome is identical on all \nCases{} cases. PMD's rules map to no Benchmark CWE, so PMD scores 0 and is
+dropped.
+
+\textbf{Hardware and software.} All runs use one laptop (Intel Core i5-9300H, 4 cores/8 threads at 2.4\,GHz,
+Windows 11 with Docker Desktop on WSL2), on AC power with no other load. The container is limited
+to 4 CPUs and 8\,GB; Python 3.11 with HiGHS 1.16 (via \texttt{highspy}), NumPy, SciPy and pandas, all pinned.
+Each tool is timed single-threaded, in a seeded random order, after a discarded warm-up run.
+
+\textbf{Parameters.} Budgets are given as fractions (5\,\% to 100\,\%) of the cost of all candidates,
+$B_{\max}=\budgetFull$\,s; $\lambda=1$ (the official score) unless stated otherwise; MILP time limit 300\,s and
+relative gap $10^{-4}$. Experiments with randomness (case splits, synthetic instances, run order) use fixed seeds.
+
+\textbf{Baselines.} B1 enables all \nRules{} candidates; B2 runs each tool with its default
+security set (Semgrep \texttt{p/security-audit}, SpotBugs core, SpotBugs\,+\,FindSecBugs, CodeQL
+\texttt{security-extended}); B3 is the union of the defaults.
+
+\textbf{Experiments.} E1: methods at four budgets (Table~\ref{tab:main}); E2: Pareto front; E3: budget sweep;
+E4: generalization to held-out cases; E5: scalability on synthetic instances; E6: per-category results;
+E7: validation of the cost and detection models with real runs; E8: ablation of the modelling assumptions.
+
+% =====================================================================================================
+\section{Results and Discussion}\label{sec:results}
 
 \subsection{Optimal selection versus default configurations}
 Table~\ref{tab:main} gives the main result. With the full budget ($B=\budgetFull$\,s, the cost of all rules) the
@@ -430,7 +447,7 @@ only a few of them and never discovers the strong CodeQL configuration; at the f
 \abCostFull{} instead of \milpScore, and over all budgets it loses \abCostMeanLoss{} points on average while using
 far less time than it believes. Assuming additive detections is less harmful here but not free: its selection is
 worse on \abDetWorse{} of the \abBudgets{} budgets, by up to \abDetMaxLoss. Both effects come from the shared
-engines described in Section~\ref{sec:data}: the model of the problem, not only the solver, determines the
+engines described in Section~\ref{sec:model}: the model of the problem, not only the solver, determines the
 quality of the answer.
 
 \begin{figure}[t]
@@ -460,31 +477,13 @@ as 0.}
 \label{fig:scalability}
 \end{figure}
 
-% =====================================================================================================
-\section{Discussion and Threats to Validity}
-
-\textbf{Which method when.} At the real size the exact MILP is clearly the right tool: it is fast, optimal and
+\subsection{Which method when}
+At the real size the exact MILP is clearly the right tool: it is fast, optimal and
 much better than any heuristic. For instances with thousands of rules, a warm-started MILP with a time limit gives
 the best of both: never worse than greedy, usually much better, plus a bound that says how far from optimal it is.
 
-\textbf{External validity.} The Benchmark is synthetic; real projects contain other vulnerability patterns, and
-tools detect far fewer real vulnerabilities than Benchmark results suggest~\cite{li2023}. The selected rule set is
-therefore a statement about this suite; the method, however, applies unchanged to any labelled corpus, for example
-a project's own history of confirmed and rejected warnings. The held-out experiment only shows generalization
-within the Benchmark.
-
-\textbf{Measurement.} Times come from one machine with fixed CPU and memory limits; absolute values will differ
-elsewhere, but the structure (fixed charges, shared engines) is a property of the tools. We controlled drift with
-interleaved control runs and repeated runs, and validated both the cost and the detection model on configurations
-that were not used to build them.
-
-\textbf{Modelling choices.} The score weights every category equally, as the official scorecard does; a team with
-different priorities can change the weights $\alpha,\beta$ without changing the model. Detections are taken from
-the configuration with all candidates; we verified on 43 random configurations per tool that this predicts the
-measured score exactly, but untested combinations could still interact.
-
 % =====================================================================================================
-\section{Conclusion}
+\section{Conclusion and Limitations}
 
 Selecting SAST rules is an optimization problem with a precise objective, the official Benchmark score, and a
 measurable cost, scan time. Measuring the tools showed that both cost and detections are non-additive, which led
@@ -494,6 +493,22 @@ and \timeSaving{} less scan time. The measurement effort matters as much as the 
 additive cost model would have given a selection that scores only \abCostFull. Greedy methods, the textbook answer for coverage problems, fail here
 because the objective penalizes false alarms and the costs have fixed charges. Future work: real-world labelled
 corpora, more tools and languages, and robust selection against uncertain detections.
+
+\textbf{Limitations.} \emph{External validity.} The Benchmark is synthetic; real projects contain other vulnerability patterns, and
+tools detect far fewer real vulnerabilities than Benchmark results suggest~\cite{li2023}. The selected rule set is
+therefore a statement about this suite; the method, however, applies unchanged to any labelled corpus, for example
+a project's own history of confirmed and rejected warnings. The held-out experiment only shows generalization
+within the Benchmark.
+
+\emph{Measurement.} Times come from one machine with fixed CPU and memory limits; absolute values will differ
+elsewhere, but the structure (fixed charges, shared engines) is a property of the tools. We controlled drift with
+interleaved control runs and repeated runs, and validated both the cost and the detection model on configurations
+that were not used to build them.
+
+\emph{Modelling choices.} The score weights every category equally, as the official scorecard does; a team with
+different priorities can change the weights $\alpha,\beta$ without changing the model. Detections are taken from
+the configuration with all candidates; we verified on 43 random configurations per tool that this predicts the
+measured score exactly, but untested combinations could still interact.
 
 \textbf{Reproducibility.} Code, raw tool outputs, measurements and the paper sources are available at
 \url{https://github.com/omer-ondr/sast-rule-selection}. \texttt{make all} in the provided Docker image rebuilds
