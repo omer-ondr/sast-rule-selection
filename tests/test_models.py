@@ -80,3 +80,16 @@ def test_prerequisite_semantics():
     assert not inst.covered([4]).any()           # r4 reports nothing without r1
     assert inst.closure(4) == [4, 1]
     assert inst.covered([4, 1])[inst.fires[4]].all()
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_warm_start_never_worse_than_start(seed):
+    inst = random_small(n_rules=25, n_cases=120, seed=300 + seed, n_requires=seed % 3)
+    budget = 0.5 * inst.full_cost()
+    g = greedy.greedy_bundle(inst, budget, 1.0)
+    opt = milp.solve(inst, budget, 1.0)
+    warm = milp.solve(inst, budget, 1.0, warm_start=g.selected)
+    assert warm.objective >= g.objective - 1e-9
+    assert warm.objective == pytest.approx(opt.objective, abs=1e-9)
+    tiny = milp.solve(inst, budget, 1.0, warm_start=g.selected, time_limit=1e-3)  # stops at once
+    assert tiny.objective >= g.objective - 1e-9

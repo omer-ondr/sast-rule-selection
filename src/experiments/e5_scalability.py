@@ -1,7 +1,8 @@
 """E5 scalability on synthetic instances generated from the real one (src/models/synthetic.py).
 
 |R| ∈ {50, 100, 200, 500, 1000, 2000}, 5 instances each, λ = 1, budget = 50 % of the full cost.
-MILP (300 s limit: objective, dual bound, gap, nodes), LP bound and greedy variants (time, gap to
+MILP from scratch and MILP warm-started with the best greedy solution (300 s limit each: objective,
+dual bound, gap, nodes), LP bound and greedy variants (time, gap to
 the best known bound). Writes one row per (size, seed, method).
 """
 import pandas as pd
@@ -23,19 +24,22 @@ def main():
         for seed in SEEDS:
             inst = generate(template, n_rules=n, seed=1000 * n + seed)
             budget = BUDGET_FRAC * inst.full_cost()
-            sols = [milp.solve(inst, budget, 1.0, time_limit=TIME_LIMIT),
-                    milp.solve(inst, budget, 1.0, relax=True),
-                    greedy.greedy(inst, budget, 1.0), greedy.greedy_singleton(inst, budget, 1.0),
+            heur = [greedy.greedy(inst, budget, 1.0), greedy.greedy_singleton(inst, budget, 1.0),
                     greedy.greedy_bundle(inst, budget, 1.0)]
-            # best upper bound we have: MILP dual bound if available, else the LP value
-            ub = min(b for b in (sols[0].bound, sols[1].lp_value) if b is not None)
+            best = max(heur, key=lambda h: h.objective)
+            sols = [milp.solve(inst, budget, 1.0, time_limit=TIME_LIMIT),
+                    milp.solve(inst, budget, 1.0, time_limit=TIME_LIMIT, warm_start=best.selected),
+                    milp.solve(inst, budget, 1.0, relax=True, time_limit=TIME_LIMIT)] + heur
+            # best upper bound we have: the smallest MILP dual bound or LP value
+            ub = min(b for b in (sols[0].bound, sols[1].bound, sols[2].lp_value) if b is not None and b == b)
             for s in sols:
                 rows.append({"n_rules": n, "seed": seed, "n_tools": len(inst.tools), "method": s.method,
                              "objective": s.objective, "runtime_sec": s.runtime_sec, "bound": s.bound,
                              "lp_value": s.lp_value, "mip_gap": s.gap, "nodes": s.nodes, "status": s.status,
                              "upper_bound": ub, "gap_to_bound": (ub - s.objective) / max(abs(ub), 1e-12)})
-            print(f"n={n} seed={seed}: MILP {sols[0].runtime_sec:.1f}s gap={sols[0].gap}, "
-                  f"greedy {sols[2].objective:.4f} vs MILP {sols[0].objective:.4f}", flush=True)
+            print(f"n={n} seed={seed}: MILP {sols[0].objective:.4f} ({sols[0].runtime_sec:.0f}s gap {sols[0].gap:.3f}) | "
+                  f"MILP+start {sols[1].objective:.4f} ({sols[1].runtime_sec:.0f}s gap {sols[1].gap:.3f}) | "
+                  f"best greedy {best.objective:.4f}", flush=True)
             save(pd.DataFrame(rows), "e5_scalability.csv")
 
 

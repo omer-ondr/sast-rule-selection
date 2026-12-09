@@ -1,4 +1,4 @@
-"""Exact MILP (PROJECT_SPEC §4) and its LP relaxation, solved with HiGHS (through scipy.optimize.milp).
+"""Exact MILP (PROJECT_SPEC §4) and its LP relaxation, solved with HiGHS (highspy, default options).
 
 Variables, in this order:  x_r (rules) | w_g (engine groups) | u_t (tools) | y_i (positives that some
 rule fires on) | z_j (negatives that some rule fires on; only when λ > 0).
@@ -12,6 +12,8 @@ Cases no rule fires on have no variable: they can never be covered.
          x_r − x_q ≤ 0     (q ∈ requires(r))  prerequisite (measured: a unit that reports only with q)
          Σ a_t u_t + Σ b_g w_g + Σ c_r x_r ≤ B
 x, w, u binary; y, z ∈ [0, 1] (integral at an optimum, see the paper).
+Warm start (solve(..., warm_start=S)): a feasible rule set, e.g. the greedy solution, is given to HiGHS
+as the first incumbent, so the MILP can never return anything worse than it, even at the time limit.
 ε is a tiny tie-breaker that prefers the cheaper of two equally scoring rule sets; it is far smaller
 than the smallest possible change of the score, so it never trades score for time.
 """
@@ -21,7 +23,7 @@ import time
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.optimize import Bounds, LinearConstraint, milp
+import highspy
 from scipy.sparse import coo_matrix
 
 from .instance import Instance
@@ -95,29 +97,73 @@ def _build(inst: Instance, budget: float, lam: float, fpr_cap: float | None = No
     A = coo_matrix((vals, (rows, cols)), shape=(k, n)).tocsr()
     integrality = np.zeros(n)
     integrality[: R + G + T] = 1
-    return c, A, np.array(ub), integrality, ox
+    return c, A, np.array(ub), integrality, ox, (ow, ou, oy, oz, pos, neg)
+
+
+def _start_vector(inst: Instance, sel, n, offsets, ox):
+    """Full variable vector (x, w, u, y, z) of a rule set."""
+    ow, ou, oy, oz, pos, neg = offsets
+    v = np.zeros(n)
+    sel = sorted(set(sel))
+    cov = inst.covered(sel)
+    for r in sel:
+        v[ox + r] = 1.0
+        v[ow + inst.rule_group[r]] = 1.0
+        v[ou + inst.rule_tool[r]] = 1.0
+    for a, i in enumerate(pos):
+        v[oy + a] = float(cov[i])
+    for b, j in enumerate(neg):  # z_j >= x_r for every selected r firing on j (prerequisites aside)
+        v[oz + b] = float(any(r in sel for r in inst.fired_by[j]))
+    return v
+
+
+def _highs(c, A, ub, integrality, relax, time_limit):
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = A.shape[1], A.shape[0]
+    lp.col_cost_ = c
+    lp.col_lower_, lp.col_upper_ = np.zeros(A.shape[1]), np.ones(A.shape[1])
+    lp.row_lower_, lp.row_upper_ = np.full(A.shape[0], -highspy.kHighsInf), ub
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kRowwise
+    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
+    lp.a_matrix_.num_row_, lp.a_matrix_.num_col_ = A.shape
+    if not relax:
+        lp.integrality_ = [highspy.HighsVarType.kInteger if t else highspy.HighsVarType.kContinuous
+                           for t in integrality]
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    if time_limit is not None:
+        h.setOptionValue("time_limit", float(time_limit))
+    h.passModel(lp)
+    return h
 
 
 def solve(inst: Instance, budget: float, lam: float = 1.0, relax: bool = False,
-          time_limit: float | None = 300.0, fpr_cap: float | None = None) -> Solution:
-    """Maximize f(S) = TPR − λ·FPR under the budget; with fpr_cap (and λ = 0): max TPR s.t. FPR ≤ fpr_cap."""
-    c, A, ub, integrality, ox = _build(inst, budget, lam, fpr_cap)
-    opts = {"disp": False}
-    if time_limit is not None:
-        opts["time_limit"] = time_limit
+          time_limit: float | None = 300.0, fpr_cap: float | None = None, warm_start=None) -> Solution:
+    """Maximize f(S) = TPR − λ·FPR under the budget; with fpr_cap (and λ = 0): max TPR s.t. FPR ≤ fpr_cap.
+    warm_start: a feasible rule set given to HiGHS as the first incumbent (ignored for the LP)."""
+    c, A, ub, integrality, ox, offsets = _build(inst, budget, lam, fpr_cap)
+    h = _highs(c, A, ub, integrality, relax, time_limit)
+    if warm_start is not None and not relax:
+        sol = highspy.HighsSolution()
+        sol.col_value = _start_vector(inst, warm_start, A.shape[1], offsets, ox)
+        sol.value_valid = True
+        h.setSolution(sol)
     t0 = time.perf_counter()
-    res = milp(c, constraints=LinearConstraint(A, -np.inf, ub), bounds=Bounds(0, 1),
-               integrality=np.zeros_like(integrality) if relax else integrality, options=opts)
+    h.run()
     runtime = time.perf_counter() - t0
-    if res.x is None:
-        return Solution("LP" if relax else "MILP", [], float("nan"), float("nan"), runtime, status=res.message)
-    x = res.x[ox:ox + inst.n_rules]
+    status = h.modelStatusToString(h.getModelStatus())
+    info = h.getInfo()
+    sol = h.getSolution()
+    name = "LP relaxation" if relax else ("MILP (greedy start)" if warm_start is not None else "MILP")
+    if not sol.value_valid:
+        return Solution(name, [], float("nan"), float("nan"), runtime, status=status)
+    x = np.asarray(sol.col_value)[ox:ox + inst.n_rules]
     if relax:
         sel = [r for r in range(inst.n_rules) if x[r] > 1 - 1e-6]
-        return Solution("LP relaxation", sel, inst.objective(sel, lam), inst.cost(sel), runtime,
-                        bound=-res.fun, status=res.message, lp_value=-res.fun)
+        val = -info.objective_function_value
+        return Solution(name, sel, inst.objective(sel, lam), inst.cost(sel), runtime,
+                        bound=val, status=status, lp_value=val)
     sel = [r for r in range(inst.n_rules) if x[r] > 0.5]
-    bound = -getattr(res, "mip_dual_bound", np.nan) if getattr(res, "mip_dual_bound", None) is not None else None
-    return Solution("MILP", sel, inst.objective(sel, lam), inst.cost(sel), runtime, bound=bound,
-                    gap=getattr(res, "mip_gap", None), nodes=getattr(res, "mip_node_count", None),
-                    status=res.message)
+    return Solution(name, sel, inst.objective(sel, lam), inst.cost(sel), runtime,
+                    bound=-info.mip_dual_bound, gap=info.mip_gap, nodes=int(info.mip_node_count),
+                    status=status)
