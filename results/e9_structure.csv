@@ -1,0 +1,37 @@
+check,key,value
+span,n_rules,46
+span,n_multi_category,2
+span,multi_category_rules,java/potentially-weak-cryptographic-algorithm;edu.umd.cs.findbugs.detect.CrossSiteScripting
+span,max_rules_per_category,6
+enumeration,score codeql,0.6809027028195531
+enumeration,cost codeql,140.890995382594
+enumeration,score semgrep,0.44972294226480236
+enumeration,cost semgrep,49.285818442021366
+enumeration,score spotbugs,0.4456797421636586
+enumeration,cost spotbugs,24.254275099403355
+enumeration,score codeql+semgrep,0.7019110952071062
+enumeration,cost codeql+semgrep,145.7317669082321
+enumeration,score codeql+spotbugs,0.7019110952071062
+enumeration,cost codeql+spotbugs,157.6244210250832
+enumeration,score semgrep+spotbugs,0.4846448099572678
+enumeration,cost semgrep+spotbugs,58.65472142714733
+enumeration,score codeql+semgrep+spotbugs,0.7019110952071062
+enumeration,cost codeql+semgrep+spotbugs,154.41365625885524
+enumeration,best_score,0.7019110952071062
+enumeration,best_cost,145.7317669082321
+enumeration,full_budget,220.90373159393968
+local_search,empty 1.0,0.7019110952071062
+local_search,greedy 1.0,0.5582535648489839
+local_search,greedy_only 1.0,0.46403347290496033
+local_search,empty 0.75,0.7019110952071062
+local_search,greedy 0.75,0.47762881669127444
+local_search,greedy_only 0.75,0.45658662443377124
+local_search,empty 0.5,0.4846448099572678
+local_search,greedy 0.5,0.47762881669127444
+local_search,greedy_only 0.5,0.45658662443377124
+local_search,empty 0.25,0.4730244877944082
+local_search,greedy 0.25,0.44972294226480236
+local_search,greedy_only 0.25,0.4438759004177606
+local_search,empty 0.1,0.3391921432147539
+local_search,greedy 0.1,0.3915583042501771
+local_search,greedy_only 0.1,0.3915583042501771

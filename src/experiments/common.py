@@ -9,6 +9,7 @@ import pandas as pd
 from src.models import greedy, milp
 from src.models.baselines import b4_filter
 from src.models.instance import Instance, load
+from src.models.local_search import local_search_best
 
 RESULTS = Path("results")
 TIME_LIMIT = 300.0  # seconds, MILP (PROJECT_SPEC §6)
@@ -33,12 +34,13 @@ def row(sol, inst: Instance, lam: float, **extra) -> dict:
 
 
 def optimizers(inst: Instance, budget: float, lam: float = 1.0, with_lp: bool = True):
-    """MILP, LP relaxation (bound), the three greedy variants and the B4 heuristic for one budget."""
+    """MILP, LP relaxation (bound), the three greedy variants, local search and the B4 heuristic for one budget."""
     sols = [milp.solve(inst, budget, lam, time_limit=TIME_LIMIT)]
     if with_lp:
         sols.append(milp.solve(inst, budget, lam, relax=True))
     sols += [greedy.greedy(inst, budget, lam), greedy.greedy_singleton(inst, budget, lam),
-             greedy.greedy_bundle(inst, budget, lam), b4_filter(inst, budget, lam)]
+             greedy.greedy_bundle(inst, budget, lam), local_search_best(inst, budget, lam),
+             b4_filter(inst, budget, lam)]
     return sols
 
 

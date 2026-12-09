@@ -24,7 +24,7 @@ data:
 test:
 	$(PY) -m pytest -q tests
 
-## E1-E7. E7(b) runs the tools again (about 1 h): its output results/e7b_real_runs.csv is a timing
+## E1-E9. E7(b) runs the tools again (about 1 h): its output results/e7b_real_runs.csv is a timing
 ## measurement like data/raw/costs/, so it is kept and only re-measured by `make e7-runs`.
 experiments: env
 	$(PY) -m src.experiments.e1_main
@@ -35,6 +35,7 @@ experiments: env
 	$(PY) -m src.experiments.e6_per_category
 	$(PY) -m src.experiments.e7_cost_validation --skip-runs
 	$(PY) -m src.experiments.e8_model_ablation
+	$(PY) -m src.experiments.e9_structure
 
 check:
 	bash scripts/check/official_scorecard.sh
