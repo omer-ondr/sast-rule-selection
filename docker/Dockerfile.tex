@@ -1,0 +1,15 @@
+# Paper build image: TeX Live from Debian bookworm (IEEEtran is in texlive-publishers).
+# Separate from the main image so the measurement image stays unchanged.
+FROM debian:bookworm-slim
+ENV DEBIAN_FRONTEND=noninteractive
+COPY docker/retry.sh /usr/local/bin/retry
+RUN chmod +x /usr/local/bin/retry
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    retry 6 apt-get update && \
+    retry 6 apt-get install -y --no-install-recommends \
+        texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-publishers \
+        texlive-fonts-recommended texlive-science lmodern latexmk make \
+        ghostscript poppler-utils
+WORKDIR /work

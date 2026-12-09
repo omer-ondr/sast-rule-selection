@@ -252,6 +252,6 @@ Right: the selected subset plus the Pareto plot thumbnail and the headline numbe
 | 7 | Paper I, II, VII, abstract; verify references | full draft, 7–8 pages |
 | 8 | Graphical abstract, page check, fresh-clone `make all` in Docker | submission ready |
 
-Status (2026-12-07): phases 1–3 done. Matching verified against the official scorecard (0 differing
-cases). Cost measurements for all three tools; instance built (46 rules, 6 groups, 3 tools).
-E1–E4, E6, E7a/c done; E5 and E7b running. Next: figures, paper, graphical abstract.
+Status (2026-12-09): all phases done except the final fresh-clone check. Experiments E1–E8 done
+(E8 = model ablation: optimizing with the naive cost/detection models). Figures, tables, number macros
+and the graphical abstract are generated from results/; paper/main.tex compiles to 7 pages.

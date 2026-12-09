@@ -1,11 +1,12 @@
-# Run inside the Docker container:  docker compose run --rm app make all
-# Pipeline: tools -> data -> experiments -> figures -> paper
+# Run inside the Docker containers:
+#   docker compose run --rm app make all     # data -> tests -> experiments -> figures, tables, graphical abstract
+#   docker compose run --rm tex make paper   # paper/main.pdf (TeX lives in its own image, docker/Dockerfile.tex)
 SHELL := /bin/bash
 PY    := python
 
 .PHONY: all tools costs data test check experiments e7-runs figures paper env lock clean-results
 
-all: data test experiments figures paper
+all: data test experiments figures
 
 ## Run every SAST tool on the Benchmark (slow; outputs cached in data/raw/)
 tools:
@@ -33,6 +34,7 @@ experiments: env
 	$(PY) -m src.experiments.e5_scalability
 	$(PY) -m src.experiments.e6_per_category
 	$(PY) -m src.experiments.e7_cost_validation --skip-runs
+	$(PY) -m src.experiments.e8_model_ablation
 
 check:
 	bash scripts/check/official_scorecard.sh
@@ -41,11 +43,15 @@ check:
 e7-runs:
 	$(PY) -m src.experiments.e7_cost_validation
 
+## Figures, LaTeX tables and number macros of the paper, graphical abstract: all from results/*.csv
 figures:
-	@echo "TODO: figures (phase 5)"
+	$(PY) -m src.plots.figures
+	$(PY) -m src.plots.tables
+	$(PY) -m src.plots.graphical_abstract
 
+## Compile the paper (run in the `tex` service)
 paper:
-	@echo "TODO: paper (phase 6)"
+	cd paper && latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
 
 env:
 	$(PY) -m src.env_info > results/env.json
@@ -55,4 +61,4 @@ lock:
 	pip install -q -r requirements.in && pip freeze --exclude-editable | sort > requirements.txt
 
 clean-results:
-	rm -rf results/*.csv paper/figures/*.pdf
+	rm -rf results/*.csv paper/figures/*.pdf paper/generated

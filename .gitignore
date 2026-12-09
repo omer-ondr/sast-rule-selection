@@ -17,3 +17,4 @@ tmp/
 
 # course handout (not ours to publish)
 project.txt
+paper/*.fdb_latexmk

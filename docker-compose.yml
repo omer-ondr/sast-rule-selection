@@ -10,3 +10,11 @@ services:
     # Fixed resources so scan-time measurements are comparable across runs.
     cpus: 4
     mem_limit: 8g
+  tex:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.tex
+    image: sast-rule-selection-tex:latest
+    working_dir: /work
+    volumes:
+      - .:/work

@@ -1,0 +1,502 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\input{generated/numbers.tex}
+\graphicspath{{figures/}}
+
+\begin{document}
+
+\title{Fewer Alarms in Less Time: Budget-Constrained Selection of Static Analysis Rules as a Mixed-Integer Program}
+
+\author{\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{Optimization Theory and Application -- Term Project\\
+Department of Computer Engineering}}
+
+\maketitle
+
+\begin{abstract}
+Static application security testing (SAST) tools are run on every code change, yet enabling all their rules
+floods developers with false alarms and makes the pipeline slow. We ask which rules of which tools to enable so
+that a scan finds the most real vulnerabilities with the fewest false alarms within a scan-time budget. We
+measure three open-source tools (Semgrep, SpotBugs with FindSecBugs, CodeQL) on the
+\nCases{} labelled cases of the OWASP Benchmark for Java and find that neither scan time nor detections are
+additive: rules share analysis engines, and some detectors change or need each other. We therefore fit a
+hierarchical cost model (tool, engine, rule) and formulate rule selection as a mixed-integer linear program whose
+objective is exactly the official Benchmark score. Solved with HiGHS in \milpSolve{}\,s, the optimal selection
+scores \milpScore{}, against \allScore{} for enabling every rule and \codeqlScore{} for the best single tool; it
+cuts the false-positive rate by \fprReduction{} and the scan time by \timeSaving{} compared with enabling
+every rule. Greedy cost-benefit heuristics reach only \greedyScore{}, because the objective is not submodular and
+the costs carry fixed charges. The selection generalizes to held-out cases (\genTest{}), and the cost model
+predicts \realRuns{} real scans with \realMape{} mean error. On synthetic instances the MILP stays optimal up to
+\optimalUpTo{} rules; beyond that a greedy warm start keeps it at least as good as the heuristics.
+\end{abstract}
+
+\begin{IEEEkeywords}
+static analysis, software security, mixed-integer linear programming, budgeted maximum coverage, fixed-charge cost
+\end{IEEEkeywords}
+
+% =====================================================================================================
+\section{Introduction}
+
+Static application security testing (SAST) tools look for vulnerabilities in source or byte code without running
+it. In industry they run in the continuous-integration pipeline on every change, which puts two practical limits on
+them. First, every warning has to be read by a developer; when most warnings are false, developers stop reading
+them~\cite{johnson2013,christakis2016}. Google's analysis platform, for example, only keeps checks whose effective
+false-positive rate is low, and removes the others~\cite{sadowski2015,sadowski2018}. Second, the scan has to finish
+quickly, because developers wait for it.
+
+A team that adopts several tools faces a large configuration space: each tool ships hundreds of rules, and the
+usual answer, ``enable everything, more is safer'', is wrong for the score that matters. On the OWASP Benchmark,
+the standard test suite for Java SAST tools~\cite{owaspbenchmark}, enabling all \nRules{} useful rules of three
+tools detects every real vulnerability but also flags \allFPR{} of the safe cases, and its score
+(\allScore) is far below that of the best single tool (\codeqlScore). Rules overlap in what they find, while their
+false alarms add up.
+
+We treat the choice of rules as an optimization problem: \emph{select the rules of several SAST tools that
+maximize the Benchmark score, true-positive rate minus false-positive rate, within a scan-time budget.} The
+problem is a budgeted maximum coverage problem~\cite{khuller1999} with three complications that we measure rather
+than assume: (i)~scan time is not additive, because rules share tool start-up and analysis engines; (ii)~false
+alarms are penalized, which makes the objective non-submodular; and (iii)~some detectors interact.
+
+We answer four questions.
+\textbf{RQ1:} How much better than the default configurations is an optimal selection, and at what scan time?
+\textbf{RQ2:} Do standard heuristics for coverage problems find it?
+\textbf{RQ3:} Can the result be trusted: does it overfit the benchmark, and are the cost and detection models
+correct when the selected configurations are actually run?
+\textbf{RQ4:} How does exact optimization scale beyond the real instance?
+
+\textbf{Contributions.}
+(1)~A measured instance: per-rule detections and 290 timed runs of Semgrep, SpotBugs\,+\,FindSecBugs
+and CodeQL on all \nCases{} Benchmark cases, matched with the official scorecard rules (verified case by case
+against the official tool, zero differences).
+(2)~A hierarchical fixed-charge cost model (tool, engine, rule) fitted by non-negative least squares, and a
+detection model with measured prerequisites; both are validated on held-out configurations and real runs.
+(3)~A MILP whose objective is exactly the official score, with proofs that it may relax the coverage variables,
+that it is NP-hard, and why its linking constraints are written in disaggregated form.
+(4)~An evaluation against default configurations, greedy and filter heuristics, an exact Pareto front,
+generalization to held-out cases, an ablation of the modelling assumptions, and scalability to 2{,}000 rules. All code and data reproduce with one command in
+Docker.
+
+% =====================================================================================================
+\section{Related Work}
+
+\textbf{Evaluating SAST tools.} Benchmarks with known ground truth are the standard way to compare
+tools~\cite{owaspbenchmark,nunes2018}. Nunes et al.\ benchmark five PHP analyzers and conclude that the best tool
+depends on the scenario and vulnerability class~\cite{nunes2018}; Li et al.\ compare seven Java tools on the OWASP
+Benchmark and on real CVEs and show that synthetic results overestimate real detection rates~\cite{li2023}.
+Goseva-Popstojanova and Perhinschi report large differences between tools by vulnerability class~\cite{goseva2015}.
+These studies compare tools as a whole; we choose individual rules across tools, and we optimize instead of
+ranking.
+
+\textbf{False positives in practice.} Developer studies identify false alarms and slow analyses as the main
+reasons tools are abandoned~\cite{johnson2013,christakis2016,sadowski2018}. Our objective encodes exactly this
+trade-off, and the budget encodes the time limit.
+
+\textbf{Coverage optimization.} Budgeted maximum coverage is NP-hard; with additive costs a greedy algorithm
+combined with the best single set achieves a $(1-1/e)/2$ approximation~\cite{khuller1999}, building on the
+classical analysis of greedy for monotone submodular functions~\cite{nemhauser1978}, and no polynomial algorithm
+beats $1-1/e$ unless P\,=\,NP~\cite{feige1998}. Our objective subtracts a second coverage function (false alarms),
+a difference of submodular functions, for which no such guarantee holds~\cite{narasimhan2005}. Exact
+mixed-integer programming~\cite{wolsey1998} is practical here because the instance is small but highly structured;
+we solve it with HiGHS~\cite{huangfu2018}.
+
+% =====================================================================================================
+\section{Data and Measurements}\label{sec:data}
+
+\subsection{Benchmark and tools}
+The OWASP Benchmark for Java v1.2~\cite{owaspbenchmark} contains \nCases{} small servlets in 11 vulnerability
+categories (CWE classes such as SQL injection or weak hashing); \nPos{} contain a real vulnerability and \nNeg{}
+are deliberately safe look-alikes. We ran Semgrep 1.188 (all 126 Java rules of the community rule set), SpotBugs
+4.10.5 with FindSecBugs 1.14 (all detectors, maximum effort), CodeQL 2.27.6 (the 124 queries of the
+\texttt{java-security-extended} suite) and PMD 7.30. All tools, the Benchmark and its scoring utilities are pinned
+to exact versions or commits in a Docker image.
+
+\textbf{Official matching.} A finding counts for a case if it is in the case's file and its CWE matches the
+category, after the tool-specific CWE translations of the official scorecard (BenchmarkUtils). We reimplemented
+these rules and compared our result with the official scorecard tool on the full runs: for all three tools the
+per-case outcome is identical on all \nCases{} cases. PMD's rules map to no Benchmark CWE, so PMD scores 0 and is
+dropped.
+
+\textbf{Score.} For a set of enabled rules $S$, let $\mathrm{TPR}_c(S)$ and $\mathrm{FPR}_c(S)$ be the fractions
+of real and safe cases of category $c$ that $S$ flags. The official score is
+\begin{equation}\label{eq:score}
+  \mathrm{Score}(S) = \frac{1}{|C|}\sum_{c\in C}\big(\mathrm{TPR}_c(S) - \mathrm{FPR}_c(S)\big),
+\end{equation}
+0 for a tool that flags everything and 1 for a perfect tool.
+
+\textbf{Decision units.} A unit is a Semgrep rule, a SpotBugs detector or a CodeQL query: the smallest thing a
+user can switch on or off in the tool's configuration. Units whose findings never match a case are removed, which
+leaves $|R| = \nRules$ candidates (Semgrep \nRulesSemgrep, SpotBugs \nRulesSpotbugs, CodeQL \nRulesCodeql).
+Table~\ref{tab:instance} summarizes the instance. Each tool on its own reports most real cases but also between 531
+and 640 of the \nNeg{} safe cases; the tools differ in \emph{which} safe cases they flag, and in which categories,
+and this is what a selection across tools can exploit.
+
+\begin{table}[t]
+\caption{The instance: candidate rules per tool, fitted fixed charges (tool $a_t$, engines $b_g$) and the number of
+real and safe cases that at least one candidate of the tool reports}
+\label{tab:instance}
+\centering\footnotesize
+\input{generated/tab_instance.tex}
+\end{table}
+
+\subsection{Scan time is not additive}
+We timed every tool single-threaded inside the container (4 CPUs, 8\,GB), in a seeded random order after a
+discarded warm-up: the empty configuration (5 runs), every unit alone (3 runs), 40 random subsets, and the full
+candidate set (3 runs), 290 runs in total. Time does not add up: SpotBugs with all 18 candidate detectors takes
+23\,s, although single detectors take up to 20\,s each, because the FindSecBugs taint engine is built once and
+shared. CodeQL needs a \fixedCodeql\,s fixed charge (database creation and query compilation) before the first
+query. We therefore model the time of a configuration $S$ as
+\begin{equation}\label{eq:cost}
+  T(S) = \sum_{t} a_t\,[S\cap R_t \ne \emptyset] + \sum_{g} b_g\,[S\cap R_g \ne \emptyset] + \sum_{r\in S} c_r ,
+\end{equation}
+with a fixed charge $a_t$ per tool, $b_g$ per analysis engine (taint vs.\ syntactic for Semgrep and SpotBugs,
+dataflow vs.\ local queries for CodeQL) and a marginal cost $c_r$ per rule. Engine membership is read from the tools'
+own metadata (Semgrep \texttt{mode: taint}, CodeQL \texttt{@kind path-problem}, SpotBugs profiler output). The
+coefficients are fitted by non-negative least squares~\cite{lawson1974} on 30 of the 40 random subsets plus the
+solo and full runs; the remaining 10 subsets per tool are held out.
+
+Table~\ref{tab:cost} compares this model (M2) with the naive sum of solo times (M0) and a fit without engines (M1).
+The naive model overestimates SpotBugs configurations by \mapeAddSpotbugs{} on average; M2 errs by
+\mapeGroupSpotbugs. We use the best model per tool.
+
+\begin{table}[t]
+\caption{Cost-model error on held-out random configurations (mean absolute percentage error)}
+\label{tab:cost}
+\centering\footnotesize
+\input{generated/tab_cost.tex}
+\end{table}
+
+\subsection{Detections are not always additive}
+The parsed findings of all 290 timed runs let us test whether a configuration reports exactly the union of what
+its rules report alone. This holds in all \detRuns{} measured multi-rule configurations of Semgrep and CodeQL, but
+not for SpotBugs: \texttt{XssServletDetector} reports fewer cases when another taint detector shares the engine,
+and \texttt{TDesUsageDetector} reports nothing unless \texttt{PotentialValueTracker} is also enabled. We take each
+unit's detections from the run with all candidates enabled, attribute bug patterns to detectors with the solo runs,
+and add the measured prerequisite as a constraint. This detection model predicts the score of every measured
+configuration exactly, whereas the naive union of solo runs is off by up to \soloUnionErr.
+
+% =====================================================================================================
+\section{Optimization Model}\label{sec:model}
+
+\textbf{Sets and data.} Tools $t\in T$, engines $g\in G$ with tool $t(g)$, rules $r\in R$ with engine $g(r)$;
+categories $C$; positive cases $P=\bigcup_c P_c$ and negative cases $N=\bigcup_c N_c$; $R(i)\subseteq R$ is the set
+of rules that report case $i$; $\mathrm{req}(r)$ are the measured prerequisites of $r$; costs $a_t,b_g,c_r\ge 0$
+from \eqref{eq:cost}; budget $B$; trade-off weight $\lambda\ge 0$. Each case gets the weight of its category in
+\eqref{eq:score}: $\alpha_i = 1/(|C|\,|P_{c(i)}|)$ for $i\in P$ and $\beta_j = 1/(|C|\,|N_{c(j)}|)$ for $j\in N$.
+
+\textbf{Variables.} $x_r, w_g, u_t\in\{0,1\}$: rule enabled, engine started, tool run; $y_i\in[0,1]$: real case
+$i$ detected; $z_j\in[0,1]$: safe case $j$ flagged.
+
+\textbf{Model.}
+\begin{align}
+\max\quad & \textstyle\sum_{i\in P}\alpha_i y_i \;-\; \lambda\sum_{j\in N}\beta_j z_j \label{eq:obj}\\
+\text{s.t.}\quad
+ & y_i \le \textstyle\sum_{r\in R(i)} x_r && i\in P \label{eq:cov}\\
+ & x_r \le z_j && j\in N,\ r\in R(j) \label{eq:fp}\\
+ & x_r \le w_{g(r)} && r\in R \label{eq:xw}\\
+ & w_g \le u_{t(g)} && g\in G \label{eq:wu}\\
+ & x_r \le x_q && r\in R,\ q\in\mathrm{req}(r) \label{eq:req}\\
+ & a^{\top}u + b^{\top}w + c^{\top}x \le B \label{eq:budget}\\
+ & x,w,u\ \text{binary},\quad y,z\in[0,1]. \nonumber
+\end{align}
+A real case counts as detected only if some enabled rule reports it \eqref{eq:cov}; a safe case is a false alarm as
+soon as any enabled rule reports it \eqref{eq:fp}. Rules need their engine and engines their tool
+\eqref{eq:xw}--\eqref{eq:wu}, so the budget row \eqref{eq:budget} charges each fixed cost once, exactly as in
+\eqref{eq:cost}. With $\lambda=1$ the objective \eqref{eq:obj} equals the official score \eqref{eq:score}; other
+values of $\lambda$ trace the trade-off between detection and false alarms. Cases that no rule reports get no
+variable. A tie-breaking term $-10^{-7}$ per second of cost selects the cheapest among equally scoring sets; it is
+smaller than the smallest possible score step ($\approx 3\cdot 10^{-4}$), so it never trades score for time.
+
+\begin{proposition}\label{prop:integral}
+For any binary $(x,w,u)$, an optimal choice of $(y,z)$ is $y_i=\min\{1,\sum_{r\in R(i)}x_r\}$ and
+$z_j=\max_{r\in R(j)}x_r$, which are binary. Hence $y$ and $z$ can be continuous without changing the optimum.
+\end{proposition}
+\begin{proof}
+For fixed $x$ the problem separates by case. $y_i$ has a positive objective coefficient and is bounded only by
+\eqref{eq:cov} and $y_i\le 1$, so it takes the smaller bound, an integer. For $\lambda>0$, $z_j$ has a negative
+coefficient and is bounded below only by \eqref{eq:fp} and $z_j\ge 0$, so it takes the largest $x_r$, an integer.
+For $\lambda=0$, $z$ does not affect the objective. The constraints \eqref{eq:xw}--\eqref{eq:budget} do not involve
+$y,z$.
+\end{proof}
+
+This halves the number of integer variables: only the $|R|+|G|+|T| = 55$ selection variables are binary, while the
+$y,z$ variables (one per reported case) are continuous.
+
+\begin{proposition}\label{prop:hard}
+The problem is NP-hard, even with $\lambda=0$, one tool, one engine and no fixed costs.
+\end{proposition}
+\begin{proof}
+With $\lambda=0$, $a=b=0$ and $\mathrm{req}=\emptyset$, the problem is to choose rules of total cost at most $B$
+that maximize the total weight of covered positive cases, which is the budgeted maximum coverage problem, NP-hard
+because it contains maximum coverage and the knapsack problem~\cite{khuller1999}.
+\end{proof}
+
+\textbf{Formulation strength.} The linking constraints \eqref{eq:xw} are written per rule. The aggregated
+alternative $\sum_{r\in R_g}x_r \le |R_g|\,w_g$ has the same integer solutions, but its LP relaxation admits
+$x_r=1$, $w_g=1/|R_g|$ and thus pays only a fraction of the engine's fixed cost; every LP solution of the
+disaggregated form is feasible for the aggregated one, so the disaggregated relaxation is never weaker. The same
+holds for \eqref{eq:fp} compared with $z_j\ge \frac{1}{|R(j)|}\sum_{r\in R(j)}x_r$. On the Benchmark instance the LP
+bound at the full budget is \lpFull{} against the integer optimum \milpScore, and HiGHS closes the gap at the root
+node with cuts.
+
+\begin{proposition}\label{prop:notsub}
+For $\lambda>0$ the set function $f(S)=\mathrm{TPR}(S)-\lambda\,\mathrm{FPR}(S)$ is neither monotone nor
+submodular in general.
+\end{proposition}
+\begin{proof}
+Take a rule $r$ that reports only a safe case $j$: $f(S\cup\{r\})-f(S) = -\lambda\beta_j<0$ when $j$ is not yet
+flagged, so $f$ is not monotone. If another rule $r'$ also reports $j$, then for $S\subset S\cup\{r'\}$ the marginal
+value of $r$ grows from $-\lambda\beta_j$ to $0$, which violates diminishing returns.
+\end{proof}
+
+\begin{remark}
+$f$ is a difference of two monotone submodular coverage functions, and the cost \eqref{eq:cost} is itself
+submodular (concave fixed charges). Neither the $(1-1/e)/2$ guarantee of the greedy algorithm for budgeted
+coverage~\cite{khuller1999} nor its additive-cost assumption applies. This is the structural reason to solve the
+problem exactly, and Section~\ref{sec:results} shows the price of not doing so.
+\end{remark}
+
+% =====================================================================================================
+\section{Methods}\label{sec:methods}
+
+\textbf{Exact.} The MILP is solved with HiGHS 1.16~\cite{huangfu2018} (branch-and-cut, default settings, relative
+gap $10^{-4}$, 300\,s limit). For the trade-off curve we solve the $\varepsilon$-constraint
+version~\cite{haimes1971}, $\max\mathrm{TPR}$ subject to $\mathrm{FPR}\le\varepsilon$, which finds every
+Pareto-optimal point, including those that no weighted sum \eqref{eq:obj} can reach. Its LP relaxation provides an
+upper bound for all methods.
+
+\textbf{Heuristics.} \emph{Greedy} (Algorithm~\ref{alg:greedy}) repeatedly adds the rule with the best ratio of
+objective gain to added cost, where the added cost includes any fixed charges the rule triggers, and stops when no
+rule fits or improves $f$. With coverage counters, the gain of a rule is computed in $O(|R(r)|)$ time, so a full run
+takes $O(|R|^2\,\bar{k})$ for average rule size $\bar{k}$, which is milliseconds here.
+
+\begin{algorithm}[t]
+\caption{Cost-benefit greedy with fixed charges}\label{alg:greedy}
+\begin{algorithmic}[1]
+\State $S\gets\emptyset$
+\Loop
+  \For{each $r\notin S$}
+    \State $M_r \gets (\{r\}\cup\mathrm{req}^*(r))\setminus S$ \Comment{with prereq.}
+    \State $\Delta c_r \gets T(S\cup M_r)-T(S)$ \Comment{incl.\ $a_t$, $b_g$}
+    \State $\Delta f_r \gets f(S\cup M_r)-f(S)$
+  \EndFor
+  \State $F\gets\{r : T(S\cup M_r)\le B,\ \Delta f_r>0\}$
+  \If{$F=\emptyset$} \Return $S$ \EndIf
+  \State $S \gets S\cup M_{r^*}$, \ $r^*=\arg\max_{r\in F}\Delta f_r/\Delta c_r$
+\EndLoop
+\end{algorithmic}
+\end{algorithm}
+\emph{Greedy+singleton} also returns the best single rule if it is better, the variant with the $(1-1/e)/2$
+guarantee for $\lambda=0$~\cite{khuller1999}. \emph{Greedy+bundle} additionally considers opening a whole new engine
+and filling it greedily as one move, so that a large fixed charge can be paid at once. Moves include the missing
+prerequisites of a rule. The \emph{filter heuristic} (B4) mimics a careful engineer: keep every rule whose own score
+is positive, then drop the rules with the lowest score per second until the budget is met.
+
+\textbf{Baselines without optimization.} B1 enables all \nRules{} candidates; B2 runs each tool with its default
+security set (Semgrep \texttt{p/security-audit}, SpotBugs core, SpotBugs\,+\,FindSecBugs, CodeQL
+\texttt{security-extended}); B3 is the union of the defaults.
+
+\textbf{Warm start.} For large instances we also give the best greedy solution to HiGHS as the initial incumbent,
+so the MILP never returns anything worse than the heuristic, even at the time limit.
+
+% =====================================================================================================
+\section{Results}\label{sec:results}
+
+\subsection{Optimal selection versus default configurations}
+Table~\ref{tab:main} gives the main result. With the full budget ($B=\budgetFull$\,s, the cost of all rules) the
+optimal selection enables \milpRules{} rules of CodeQL and Semgrep and scores \milpScore, against \allScore{} for
+all rules, \unionScore{} for the union of the default sets and \codeqlScore{} for the best single tool. It keeps
+almost all detections (TPR \milpTPR) while the false-positive rate drops from \allFPR{} to \milpFPR, and it needs
+\milpCost\,s instead of \allCost\,s. The MILP is solved in \milpSolve\,s.
+
+Table~\ref{tab:selected} lists the selected rules and Fig.~\ref{fig:categories} shows where the gain comes from. Enabling everything ruins the injection categories: some
+rule always fires on the safe look-alikes. The optimum keeps CodeQL's precise dataflow queries for injections and
+replaces CodeQL's broad cryptography query, which flags safe cases, by Semgrep's narrow rules for weak ciphers and
+hashes. No single tool is best in every category, which is why a selection across tools beats every tool.
+Two further details are typical of an optimal solution and hard to find by hand. First, only 13 of the
+\nRules{} candidates are used: for each category the optimum keeps one or two rules and drops all others, because a
+second rule mostly re-detects the same real cases but adds its own false alarms. Second, SpotBugs is not used at all
+once CodeQL's fixed charge is paid, although SpotBugs alone is cheap and scores \spotbugsScore: the optimum is a
+property of the combination, not of the individual tools.
+
+\begin{table}[t]
+\caption{The \milpRules{} rules of the optimal selection at the full budget, with the real and safe cases each
+reports and its marginal cost}
+\label{tab:selected}
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\input{generated/tab_selected.tex}
+\end{table}
+
+\begin{table}[t]
+\caption{Score (official, TPR\,$-$\,FPR), category-averaged TPR and FPR, predicted scan time and number of rules.
+Best method per budget in bold.}
+\label{tab:main}
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\input{generated/tab_main.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{categories.pdf}
+\caption{Score per vulnerability category: all rules (B1), the best single tool (CodeQL) and the optimal selection
+at the full budget. Marks are layered, so a hidden mark means a tie.}
+\label{fig:categories}
+\end{figure}
+
+\subsection{Heuristics fail on this structure}
+All greedy variants stop near \greedyScore{} (Table~\ref{tab:main}), 34\,\% below the optimum, and the filter
+heuristic barely beats enabling everything (\filterScore). The reason is the fixed charge: CodeQL's first query
+costs \fixedCodeql\,s, so its gain-per-second ratio is tiny compared with cheap Semgrep and SpotBugs rules. Greedy
+fills the budget with those first, and by the time CodeQL becomes affordable its detections are already covered,
+while the false alarms of the cheap rules remain. Proposition~\ref{prop:notsub} explains why no guarantee
+prevents this. The bundle move helps only marginally, because the right decision is to pay for CodeQL
+\emph{and} leave out rules that already fire, which is a joint decision that only the MILP takes.
+
+Fig.~\ref{fig:budget} shows the score as a function of the budget. The optimum is a step function: below
+$\approx$\,130\,s only Semgrep and SpotBugs fit, and the optimum (\milpHalfScore{} at \milpHalfCost\,s) already beats
+each tool alone; once CodeQL's fixed charge fits, the optimum jumps to \milpScore. The heuristics never make that
+jump. Beyond about 150\,s extra budget is useless, which is itself a useful answer for a team: a larger time budget does
+not buy a better score.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{budget.pdf}
+\caption{Score versus scan-time budget for the exact MILP, the heuristics and the LP upper bound; crosses mark the
+default configurations at their scan time.}
+\label{fig:budget}
+\end{figure}
+
+\subsection{The detection/false-alarm trade-off}
+The official score fixes $\lambda=1$. A team that values detection more or less can pick another point of the
+Pareto front (Fig.~\ref{fig:pareto}). The $\varepsilon$-constraint method finds \paretoPoints{} distinct
+Pareto-optimal selections (each in at most \epsMaxSolve\,s), whereas sweeping $\lambda$ from 0 to 3 finds only
+\supportedPoints{} of them, the ones on the convex hull. The front shows, for instance, that a false-positive rate
+of zero is possible at a TPR of 0.335 (five Semgrep rules for weak ciphers, hashes, randomness and cookies), and that the last few percent of TPR
+cost a large increase in false alarms. All default configurations lie far inside the front.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{pareto.pdf}
+\caption{Exact TPR/FPR Pareto front (full budget), greedy solutions for $\lambda\in[0,3]$, and the default
+configurations. Grey diagonals are iso-score lines (TPR\,$-$\,FPR = 0.2, 0.4, 0.6, 0.8).}
+\label{fig:pareto}
+\end{figure}
+
+\subsection{Does the selection overfit the Benchmark?}
+The selection is fitted on the same cases on which it is scored. To test generalization we split the cases into
+halves stratified by category and label, select on one half and score on the other, over \genSeeds{} random
+splits. The MILP selection scores \genTrain{} on the training half and \genTest{}\,$\pm$\,\genTestSd{} on the
+held-out half, so it does not overfit within the Benchmark; greedy reaches \genGreedyTest{} on held-out cases.
+
+\subsection{Is the cost model right?}
+We ran each of the \realConfigs{} distinct configurations of Table~\ref{tab:main} three times in random order, with
+a fixed control scan (median \controlMedian\,s) timed every six runs to detect machine drift. Predicted and
+measured times agree with a mean absolute error of \realMape{} and no bias (Fig.~\ref{fig:cost}); the largest
+relative errors occur on short scans of a few seconds. An earlier measurement session in which the machine slowed
+down was detected by its drift and discarded.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\columnwidth]{cost.pdf}
+\caption{Predicted versus measured scan time of every configuration in Table~\ref{tab:main} (mean of three runs,
+bars show min--max).}
+\label{fig:cost}
+\end{figure}
+
+\subsection{Does measuring the models pay off?}
+The cost and detection models took most of the measurement effort. To see whether a simpler model would have led to
+the same decisions, we solve the MILP on two naive instances that each change one assumption, and score their
+selections with the validated models, over \abBudgets{} budgets (Fig.~\ref{fig:ablation}). Assuming additive scan
+time (M0) is costly: it charges every CodeQL query as if it ran alone (about 44\,s), so the optimizer can afford
+only a few of them and never discovers the strong CodeQL configuration; at the full budget its selection scores
+\abCostFull{} instead of \milpScore, and over all budgets it loses \abCostMeanLoss{} points on average while using
+far less time than it believes. Assuming additive detections is less harmful here but not free: its selection is
+worse on \abDetWorse{} of the \abBudgets{} budgets, by up to \abDetMaxLoss. Both effects come from the shared
+engines described in Section~\ref{sec:data}: the model of the problem, not only the solver, determines the
+quality of the answer.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ablation.pdf}
+\caption{Score of the MILP selection when the optimizer is given a naive cost or detection model, evaluated with
+the validated models.}
+\label{fig:ablation}
+\end{figure}
+
+\subsection{Scalability}
+The real instance is small. To see how the methods scale we generate synthetic instances with 50 to 2{,}000 rules
+by resampling the real rules (their category, TPR, FPR, cost and engine type) and correlated case detectability,
+five per size, at half of the full cost (Fig.~\ref{fig:scalability}). The MILP proves optimality on every instance
+up to \optimalUpTo{} rules within 20\,s and is 4 to 12 score points above the best greedy variant. At 1{,}000 rules it hits the 300\,s
+limit with a mean gap of \gapThousand; it is still 9 points above greedy on average, but on one instance
+0.01 below it, which is what the warm start prevents. At 2{,}000 rules a cold-started MILP finds no
+feasible solution within the limit on \coldFail{} of 5 instances, while the warm-started MILP always returns at
+least the greedy value and improves it on the other two. Greedy runs in under a second at every size.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{scalability.pdf}
+\caption{Synthetic instances (5 per size, budget 50\,\% of the full cost, 300\,s limit). Left: median runtime.
+Right: objective relative to the best upper bound (MILP dual bound or LP); an instance without a solution counts
+as 0.}
+\label{fig:scalability}
+\end{figure}
+
+% =====================================================================================================
+\section{Discussion and Threats to Validity}
+
+\textbf{Which method when.} At the real size the exact MILP is clearly the right tool: it is fast, optimal and
+much better than any heuristic. For instances with thousands of rules, a warm-started MILP with a time limit gives
+the best of both: never worse than greedy, usually much better, plus a bound that says how far from optimal it is.
+
+\textbf{External validity.} The Benchmark is synthetic; real projects contain other vulnerability patterns, and
+tools detect far fewer real vulnerabilities than Benchmark results suggest~\cite{li2023}. The selected rule set is
+therefore a statement about this suite; the method, however, applies unchanged to any labelled corpus, for example
+a project's own history of confirmed and rejected warnings. The held-out experiment only shows generalization
+within the Benchmark.
+
+\textbf{Measurement.} Times come from one machine with fixed CPU and memory limits; absolute values will differ
+elsewhere, but the structure (fixed charges, shared engines) is a property of the tools. We controlled drift with
+interleaved control runs and repeated runs, and validated both the cost and the detection model on configurations
+that were not used to build them.
+
+\textbf{Modelling choices.} The score weights every category equally, as the official scorecard does; a team with
+different priorities can change the weights $\alpha,\beta$ without changing the model. Detections are taken from
+the configuration with all candidates; we verified on 43 random configurations per tool that this predicts the
+measured score exactly, but untested combinations could still interact.
+
+% =====================================================================================================
+\section{Conclusion}
+
+Selecting SAST rules is an optimization problem with a precise objective, the official Benchmark score, and a
+measurable cost, scan time. Measuring the tools showed that both cost and detections are non-additive, which led
+to a hierarchical fixed-charge MILP. Solved exactly in seconds, it raises the score from \allScore{} (all rules)
+and \codeqlScore{} (best tool) to \milpScore, with a \fprReduction{} lower false-positive rate than all rules
+and \timeSaving{} less scan time. The measurement effort matters as much as the solver: optimizing with the naive
+additive cost model would have given a selection that scores only \abCostFull. Greedy methods, the textbook answer for coverage problems, fail here
+because the objective penalizes false alarms and the costs have fixed charges. Future work: real-world labelled
+corpora, more tools and languages, and robust selection against uncertain detections.
+
+\textbf{Reproducibility.} Code, raw tool outputs, measurements and the paper sources are available at
+\url{https://github.com/omer-ondr/sast-rule-selection}. \texttt{make all} in the provided Docker image rebuilds
+the instance, runs all experiments and regenerates every figure, table and number in this paper.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
